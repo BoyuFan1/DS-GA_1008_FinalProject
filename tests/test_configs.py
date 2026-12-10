@@ -1,0 +1,45 @@
+"""The three baseline configs differ only in their anti-collapse settings and run_name."""
+from pathlib import Path
+
+import pytest
+from omegaconf import OmegaConf
+
+from physics_jepa.utils.hydra import compose
+
+CONFIGS = Path(__file__).resolve().parent.parent / "configs"
+ANTI_COLLAPSE = {"model.loss", "train.std_coeff", "train.cov_coeff", "train.bcs_coeff", "train.run_name"}
+
+
+def flat(name: str) -> dict[str, object]:
+    """configs/<name>.yaml composed by the training entry point -> {"a.b.c": value}."""
+    cfg = OmegaConf.to_container(compose(str(CONFIGS / f"{name}.yaml")))
+
+    def walk(node: object, prefix: str) -> dict[str, object]:
+        if isinstance(node, dict):
+            return {k: v for key, child in node.items() for k, v in walk(child, f"{prefix}{key}.").items()}
+        return {prefix[:-1]: node}
+
+    return walk(cfg, "")
+
+
+@pytest.mark.parametrize("other", ["sigreg", "noreg"])
+def test_only_anti_collapse_settings_differ(other: str) -> None:
+    a, b = flat("vicreg"), flat(other)
+    assert a.keys() == b.keys()
+    assert {k for k in a if a[k] != b[k]} <= ANTI_COLLAPSE
+
+
+def test_anti_collapse_settings() -> None:
+    vicreg, sigreg, noreg = flat("vicreg"), flat("sigreg"), flat("noreg")
+    assert sigreg["model.loss"] == "gaussian_matching" and sigreg["train.bcs_coeff"] > 0
+    assert vicreg["model.loss"] == noreg["model.loss"] == "vicreg"
+    assert vicreg["train.std_coeff"] > 0 and vicreg["train.cov_coeff"] > 0
+    assert noreg["train.std_coeff"] == noreg["train.cov_coeff"] == 0
+
+
+def test_fixes_and_run_bookkeeping_are_on() -> None:
+    cfg = flat("vicreg")
+    for key in ("train.fix_warmup", "train.fix_grad_accum", "train.bcs_resample", "train.resume"):
+        assert cfg[key] is True
+    assert isinstance(cfg["seed"], int)
+    assert cfg["dataset.num_frames"] == 4
