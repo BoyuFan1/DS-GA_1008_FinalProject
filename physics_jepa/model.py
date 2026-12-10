@@ -193,8 +193,15 @@ class BCS(torch.nn.Module):
         self.step += 1
         return sum(self.epps_pulley(v).mean() for v in views_A) / len(views)
 
-def vicreg_loss_bcs(x, y, sim_coeff, bcs_coeff, num_slices=1024):
-    bcs = BCS(num_slices=num_slices)
+def vicreg_loss_bcs(x, y, sim_coeff, bcs_coeff, num_slices=1024, bcs=None):
+    """
+    x, y: (B, C, T, H, W)
+    bcs: a BCS module kept across calls, so its step (the slice seed) advances and every call draws
+         new slices, as in LeJEPA. None builds a new BCS at step 0 on every call (baseline behaviour):
+         the same num_slices directions for the whole run.
+    """
+    if bcs is None:
+        bcs = BCS(num_slices=num_slices)
 
     # Flatten to (N, C) where N = B*T*H*W
     x = rearrange(x, 'b c t h w -> b (t h w c)')
