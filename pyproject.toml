@@ -1,0 +1,17 @@
+# Makes `pip install -e .` (which the baseline README already asks for) install the
+# baseline package and our analysis toolkit, so scripts/ and tests/ can import both.
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dl-fall26-jepa"
+version = "0.1.0"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+include = ["physics_jepa*", "analysis*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
