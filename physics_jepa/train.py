@@ -147,6 +147,10 @@ class Trainer:
         # set up gradient accumulation
         grad_accum_steps = self.set_up_gradient_accumulation()
         distprint(f"using gradient accumulation with {grad_accum_steps} steps", local_rank=self.rank)
+        # baseline: update at micro-batch 0, then every grad_accum_steps, and the gradient of an epoch's last
+        # partial group carries into the next epoch. fix_grad_accum: update after each full group of
+        # grad_accum_steps micro-batches within an epoch; an epoch's last partial group is dropped.
+        fix_grad_accum = self.train_cfg.get("fix_grad_accum", False)
 
         steps = self.train_cfg.num_epochs * self.train_cfg.steps if 'steps' in self.train_cfg else self.train_cfg.num_epochs * len(self.train_loader)
 
@@ -158,8 +162,13 @@ class Trainer:
             counts_warmup_epochs = isinstance(self.train_loader.dataset, IterableDataset) or self.train_cfg.get("fix_warmup", False)
             warmup_steps_from_epochs = self.train_cfg.get("lr_scheduler_warmup_epochs", 0) * len(self.train_loader) if counts_warmup_epochs else 0
             warmup_steps = max(self.train_cfg.get("lr_scheduler_warmup_steps", 0), warmup_steps_from_epochs)
-            warmup_updates = (warmup_steps + grad_accum_steps - 1) // grad_accum_steps
-            total_updates = (steps + grad_accum_steps - 1) // grad_accum_steps
+            if fix_grad_accum:
+                batches_per_epoch = self.train_cfg.steps if 'steps' in self.train_cfg else len(self.train_loader)
+                warmup_updates = warmup_steps // grad_accum_steps
+                total_updates = self.train_cfg.num_epochs * (batches_per_epoch // grad_accum_steps)
+            else:
+                warmup_updates = (warmup_steps + grad_accum_steps - 1) // grad_accum_steps
+                total_updates = (steps + grad_accum_steps - 1) // grad_accum_steps
             
             distprint(f"using cosine scheduler with max_lr {max_lr}, min_lr {min_lr}, warmup_steps {warmup_updates}, total_updates {total_updates}", local_rank=self.rank)
 
@@ -227,6 +236,8 @@ class Trainer:
                 start_time = datetime.datetime.now()
 
             first_batch = start_batch if epoch == start_epoch else 0
+            if fix_grad_accum:
+                optimizer.zero_grad(set_to_none=True)
             if isinstance(sampler, EpochSeededSampler):
                 sampler.set_epoch(epoch, first_batch * self.train_cfg.batch_size)
             window_start, data_wait, window_steps = time.perf_counter(), 0.0, 0
@@ -247,7 +258,7 @@ class Trainer:
                 loss = loss_dict['loss'] / grad_accum_steps
                 loss.backward()
 
-                if i % grad_accum_steps == 0:
+                if ((batch_idx + 1) % grad_accum_steps == 0) if fix_grad_accum else (i % grad_accum_steps == 0):
                     optimizer.step()
                     optimizer.zero_grad(set_to_none=True)
                     updates += 1
