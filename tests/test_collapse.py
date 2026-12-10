@@ -88,6 +88,16 @@ def test_dead_dims_are_scale_free() -> None:
     assert collapse_report(Z)["n_dead_dims"] == collapse_report(1e-6 * Z)["n_dead_dims"] == 2
 
 
+def test_absolute_stds_expose_a_uniform_shrink() -> None:
+    scales = np.array([4.0, 3.0, 2.0, 1.0, 0.5])
+    Z = rng().normal(size=(50_000, 5)) * scales
+    r, shrunk = collapse_report(Z), collapse_report(1e-6 * Z)
+    assert r["std_max"] == pytest.approx(4.0, rel=0.02)
+    assert r["std_median"] == pytest.approx(2.0, rel=0.02)
+    assert shrunk["std_median"] == pytest.approx(1e-6 * r["std_median"])
+    assert shrunk["n_dead_dims"] == r["n_dead_dims"] == 0
+
+
 def test_torch_and_numpy_agree() -> None:
     Z = rng().normal(size=(300, 16))
     t = torch.from_numpy(Z).float()

@@ -96,9 +96,11 @@ def collapse_report(Z: ArrayLike, dead_rel_std: float = 1e-3) -> dict[str, Any]:
     A dimension is near-dead when its std is at most `dead_rel_std` times the
     largest per-dimension std (scale-free, so runs with different embedding
     scales are comparable). If every std is zero, all d dimensions are dead.
+    The relative count misses a uniform shrink of every dimension, so the
+    absolute stds (max, median, mean, min) are reported next to it.
 
     Returns scalars (n, d, rankme, rankme_frac, n_dead_dims, dead_rel_std,
-    std_mean, std_min, std_max, var_top1, var_top10) and the arrays
+    std_max, std_median, std_mean, std_min, var_top1, var_top10) and the arrays
     per_dim_std: (d,) and spectrum: (min(N, d),).
     """
     Z = as_matrix(Z)
@@ -113,9 +115,10 @@ def collapse_report(Z: ArrayLike, dead_rel_std: float = 1e-3) -> dict[str, Any]:
         "rankme_frac": rm / min(n, d),
         "n_dead_dims": int((std <= dead_rel_std * std.max()).sum()),
         "dead_rel_std": dead_rel_std,
+        "std_max": float(std.max()),
+        "std_median": float(np.median(std)),
         "std_mean": float(std.mean()),
         "std_min": float(std.min()),
-        "std_max": float(std.max()),
         "var_top1": variance_share(s, 1),
         "var_top10": variance_share(s, 10),
         "per_dim_std": std,
