@@ -1,6 +1,7 @@
 import argparse
 from pathlib import Path
 from omegaconf import OmegaConf
+import torch
 
 from .train import Trainer
 from .utils.hydra import compose
@@ -11,9 +12,12 @@ class JepaTrainer(Trainer):
 
     def pred_fn(self, batch, model_components, loss_fn):
         encoder, predictor = model_components
-        ctx_embed = encoder(batch['context'])
-        tgt_embed = encoder(batch['target'])
-        pred = predictor(ctx_embed)
+        # train.amp: encoder/predictor forward under autocast; the loss and its statistics always in fp32
+        with torch.autocast("cuda", dtype=self.amp_dtype or torch.bfloat16, enabled=self.amp_dtype is not None):
+            ctx_embed = encoder(batch['context'])
+            tgt_embed = encoder(batch['target'])
+            pred = predictor(ctx_embed)
+        pred, tgt_embed = pred.float(), tgt_embed.float()
         
         # Compute loss on projected embeddings
         if len(pred.shape) < 5:
