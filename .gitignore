@@ -12,3 +12,17 @@ figures/
 */*.ipynb
 *.ipynb
 .claude
+
+# DL Fall 2026 team project: never commit data, checkpoints, embeddings or run outputs
+data/
+dataset_cache/
+checkpoints/
+outputs/
+multirun/
+embeddings/
+*.npz
+*.pt
+*.pth
+*.ckpt
+*.h5
+*.hdf5
