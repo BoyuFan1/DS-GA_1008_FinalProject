@@ -14,6 +14,7 @@ from omegaconf import OmegaConf
 from collections import defaultdict
 import datetime
 import gc
+import time
 
 from .data import get_train_dataloader_from_cfg, get_val_dataloader_from_cfg, get_dataset_metadata
 from .model import get_model_and_loss_cnn, get_autoencoder
@@ -24,11 +25,25 @@ from .utils.misc import distprint
 from .utils.train_utils import ddp_setup, gather_losses_and_report
 from .utils.model_summary import summarize_convs
 from .attentive_pooler import AttentiveClassifier
+from .run_utils import (
+    LAST_CHECKPOINT, EpochSeededSampler, append_jsonl, compute_info, load_checkpoint,
+    peak_memory_gb, rng_state, save_checkpoint, seed_everything, set_rng_state,
+)
+
+AMP_DTYPES = {None: None, "bf16": torch.bfloat16}
+RESUMABLE_CFG_KEYS = ("dataset", "model", "train", "seed")
 
 class Trainer:
     def __init__(self, cfg, stage="train"):
         self.cfg = cfg
         self.train_cfg = cfg[stage]
+        self.deterministic = self.train_cfg.get("deterministic", False)
+        self.cfg.seed = seed_everything(self.cfg.get("seed", None), deterministic=self.deterministic)
+        self.amp = self.train_cfg.get("amp", None)
+        self.amp_dtype = AMP_DTYPES[self.amp]
+        self.bcs = None
+        self.out_path = None
+        self.resume_state = None
 
         if self.cfg.model.get("vit_equivalency", None) == 'tiny':
             assert self.cfg.model.dims[-1] == 384, "dims must be [48, 96, 192, 384] for tiny vit equivalency"
@@ -71,16 +86,59 @@ class Trainer:
         run_name = f"{self.cfg.dataset.name}-{self.cfg.dataset.num_frames}frames-{self.cfg.model.name}-{self.cfg.model.objective}"
         if self.train_cfg.get("run_name", None) is not None:
             run_name = f"{run_name}-{self.train_cfg.run_name}"
+        self.out_path = self.get_out_path(run_name)
+        self.resume_state = self.load_resume_state()
         if self.rank == 0 and not self.cfg.dry_run:
             wandb.init(project="physics-jepa" if 'seed' not in self.cfg.out_path else "physics-jepa-seeds",
                 name=run_name,
-                config=OmegaConf.to_container(self.cfg))
+                config=OmegaConf.to_container(self.cfg),
+                id=self.resume_state["wandb_id"] if self.resume_state is not None else None,
+                resume="allow")
+            wandb.config.update(compute_info(self.amp, self.cfg.seed, self.deterministic), allow_val_change=True)
 
         self.training_loop(model_components, loss_fn, optimizer, run_name)
 
         if self.world_size > 1:
             dist.destroy_process_group()
     
+    def get_out_path(self, run_name):
+        """A fixed directory per (run_name, seed) when resuming is on, else a new dated one (baseline)."""
+        if self.train_cfg.get("resume", False):
+            return Path(self.cfg.out_path) / f"{run_name}-seed{self.cfg.seed}"
+        date_str = datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
+        return Path(self.cfg.out_path) / f"{run_name}_{date_str}"
+
+    def load_resume_state(self):
+        """The run's last checkpoint if resuming is on and one exists; refuses a checkpoint of another config."""
+        path = self.out_path / LAST_CHECKPOINT
+        if not (self.train_cfg.get("resume", False) and path.exists()):
+            return None
+        state = load_checkpoint(path)
+        current = OmegaConf.to_container(self.cfg)
+        changed = [k for k in RESUMABLE_CFG_KEYS if state["cfg"].get(k) != current.get(k)]
+        if changed:
+            raise ValueError(f"{path} was written with a different config ({', '.join(changed)}); "
+                             f"use another run_name or out_path")
+        distprint(f"resuming from {path}: epoch {state['epoch']}, batch {state['next_batch']}", local_rank=self.rank)
+        return state
+
+    def save_last(self, model_components, optimizer, lr_scheduler, epoch, next_batch, updates, elapsed_sec):
+        """Everything needed to continue exactly where training stopped: (epoch, next_batch) is the next batch to run."""
+        state = {
+            "components": [component.state_dict() for component in model_components],
+            "optimizer": optimizer.state_dict(),
+            "lr_scheduler": lr_scheduler.state_dict() if lr_scheduler is not None else None,
+            "bcs_step": self.bcs.step if self.bcs is not None else None,
+            "epoch": epoch,
+            "next_batch": next_batch,
+            "updates": updates,
+            "elapsed_sec": elapsed_sec,
+            "rng": rng_state(),
+            "wandb_id": wandb.run.id if wandb.run is not None else None,
+            "cfg": OmegaConf.to_container(self.cfg),
+        }
+        save_checkpoint(state, self.out_path / LAST_CHECKPOINT)
+
     def set_up_gradient_accumulation(self):
         actual_global_batch_size = self.train_cfg.batch_size * self.world_size
         return max(self.train_cfg.get("target_global_batch_size", 256) // actual_global_batch_size, 1)
@@ -119,13 +177,40 @@ class Trainer:
         if not self.is_iterable_dataset:
             distprint(f"starting to train w/ {len(self.train_loader)} batches per device", local_rank=self.rank)
 
-        date_str = datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
-        out_path = Path(self.cfg.out_path) / f"{run_name}_{date_str}"
+        if self.out_path is None:
+            self.out_path = self.get_out_path(run_name)
+        out_path = self.out_path
+        if self.rank == 0 and not out_path.exists():
+            out_path.mkdir(parents=True)
+            OmegaConf.save(self.cfg, out_path / "config.yaml")
+        metrics_path = out_path / "metrics.jsonl"
+
+        start_epoch, start_batch, updates, elapsed_offset = 0, 0, 0, 0.0
+        if self.resume_state is not None:
+            state = self.resume_state
+            for component, component_state in zip(model_components, state["components"]):
+                component.load_state_dict(component_state)
+            optimizer.load_state_dict(state["optimizer"])
+            if lr_scheduler is not None:
+                lr_scheduler.load_state_dict(state["lr_scheduler"])
+            if self.bcs is not None:
+                self.bcs.step = state["bcs_step"]
+            set_rng_state(state["rng"])
+            start_epoch, start_batch = state["epoch"], state["next_batch"]
+            updates, elapsed_offset = state["updates"], state["elapsed_sec"]
+            self.resume_state = None
+        sampler = self.train_loader.sampler
+        if start_batch > 0 and not isinstance(sampler, EpochSeededSampler):
+            raise ValueError("resuming mid-epoch needs the single-process EpochSeededSampler")
+        run_start = time.time()
+        if self.rank == 0:
+            append_jsonl(metrics_path, {"event": "start", "start_epoch": start_epoch, "start_batch": start_batch,
+                                        **compute_info(self.amp, self.cfg.seed, self.deterministic)})
 
         if self.rank == 0:
-            epochs = tqdm(range(self.train_cfg.num_epochs))
+            epochs = tqdm(range(start_epoch, self.train_cfg.num_epochs))
         else:
-            epochs = range(self.train_cfg.num_epochs)
+            epochs = range(start_epoch, self.train_cfg.num_epochs)
 
         for epoch in epochs:
             if self.train_cfg.get("not_from_embeddings", False): # compute embeddings at each epoch
@@ -139,8 +224,15 @@ class Trainer:
             if self.rank == 0:
                 start_time = datetime.datetime.now()
 
-            for i, batch in enumerate(self.train_loader):
-                i += self.train_cfg.get("start_step", 0) # add start step to the global step count
+            first_batch = start_batch if epoch == start_epoch else 0
+            if isinstance(sampler, EpochSeededSampler):
+                sampler.set_epoch(epoch, first_batch * self.train_cfg.batch_size)
+            window_start, data_wait, window_steps = time.perf_counter(), 0.0, 0
+            fetch_start = time.perf_counter()
+            for batch_idx, batch in enumerate(self.train_loader, start=first_batch):
+                data_wait += time.perf_counter() - fetch_start
+                window_steps += 1
+                i = batch_idx + self.train_cfg.get("start_step", 0) # add start step to the global step count
 
                 pred, loss_dict = self.step(batch, model_components, loss_fn, self.rank, log=(i == 0 and epoch % 10 == 0))
                 if i == 0:
@@ -156,10 +248,16 @@ class Trainer:
                 if i % grad_accum_steps == 0:
                     optimizer.step()
                     optimizer.zero_grad(set_to_none=True)
+                    updates += 1
 
                     # Set learning rate from schedule
                     if lr_scheduler is not None:
                         lr_scheduler.step()
+
+                    ckpt_every = self.train_cfg.get("ckpt_every_updates", None)
+                    if self.rank == 0 and ckpt_every is not None and updates % ckpt_every == 0:
+                        self.save_last(model_components, optimizer, lr_scheduler, epoch, batch_idx + 1, updates,
+                                       elapsed_offset + time.time() - run_start)
 
                 for loss_name, loss_value in loss_dict.items():
                     epoch_losses_dict[loss_name].append(loss_value.detach())
@@ -171,9 +269,15 @@ class Trainer:
                     # Get current learning rate from schedule
                     distprint(f"step {i}", local_rank=self.rank)
                     current_lr = lr_scheduler.get_last_lr()[0] if lr_scheduler is not None else self.train_cfg.lr
-                    other_metrics = {'train/lr': current_lr, 'train/epoch': epoch}
-                    gather_losses_and_report(epoch_losses_dict, other_metrics, self.rank, self.world_size, split='train', num_steps=self.train_cfg.report_every, dry_run=self.cfg.dry_run)
+                    window_sec = time.perf_counter() - window_start
+                    other_metrics = {'train/lr': current_lr, 'train/epoch': epoch, 'train/batch': batch_idx, 'train/updates': updates,
+                                     'perf/steps_per_sec': window_steps / window_sec, 'perf/data_wait_frac': data_wait / window_sec,
+                                     'perf/peak_mem_alloc_gb': peak_memory_gb(), 'perf/elapsed_hours': (elapsed_offset + time.time() - run_start) / 3600}
+                    reported = gather_losses_and_report(epoch_losses_dict, other_metrics, self.rank, self.world_size, split='train', num_steps=self.train_cfg.report_every, dry_run=self.cfg.dry_run)
+                    if self.rank == 0:
+                        append_jsonl(metrics_path, reported)
                     epoch_losses_dict = defaultdict(list)
+                    window_start, data_wait, window_steps = time.perf_counter(), 0.0, 0
 
                     if self.rank == 0:
                         elapsed_time = (datetime.datetime.now() - start_time).total_seconds() / 60
@@ -197,6 +301,7 @@ class Trainer:
 
                 if self.train_cfg.get("steps", None) is not None and i > self.train_cfg.steps:
                     break
+                fetch_start = time.perf_counter()
 
             for loss_name, loss_values in epoch_losses_dict.items():
                 epoch_losses_dict[loss_name] = torch.stack(loss_values).mean().item()
@@ -204,6 +309,7 @@ class Trainer:
             val_losses_dict = self.val(model_components, loss_fn, epoch)
             if val_losses_dict is not None:
                 distprint(f"Epoch {epoch} val loss: {val_losses_dict['val/loss']}", local_rank=self.rank)
+                append_jsonl(metrics_path, val_losses_dict)
 
             if self.rank == 0 and (epoch+1) % self.train_cfg.save_every == 0 and epoch > 0:
                 if not out_path.exists():
@@ -213,6 +319,17 @@ class Trainer:
                 for i, component in enumerate(model_components):
                     torch.save(component.state_dict(), out_path / f"{component.__class__.__name__}_{epoch}.pth")
 
+            if self.rank == 0:
+                self.save_last(model_components, optimizer, lr_scheduler, epoch + 1, 0, updates,
+                               elapsed_offset + time.time() - run_start)
+
+        if self.rank == 0:
+            compute = {"compute/hours": (elapsed_offset + time.time() - run_start) / 3600,
+                       "compute/peak_mem_alloc_gb": peak_memory_gb(),
+                       "compute/peak_mem_reserved_gb": torch.cuda.max_memory_reserved() / 1024**3}
+            append_jsonl(metrics_path, {"event": "end", **compute})
+            if wandb.run is not None:
+                wandb.run.summary.update(compute)
         distprint(f"all checkpoints saved to {out_path}", local_rank=self.rank)
 
     def step(self, batch, model_components, loss_fn, device, log=False):

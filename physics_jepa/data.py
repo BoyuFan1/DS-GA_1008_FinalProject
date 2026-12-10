@@ -13,6 +13,18 @@ import torch.distributed as dist
 import random
 import weakref
 from collections import OrderedDict
+from functools import partial
+
+from .run_utils import EpochSeededSampler
+
+
+def seed_worker(worker_id: int, rank_offset: int = 0) -> None:
+    """DataLoader worker seeding; module level so workers can be spawned (Windows)."""
+    worker_seed = torch.initial_seed() % 2**32 + rank_offset
+
+    random.seed(worker_seed)
+    np.random.seed(worker_seed)
+    torch.manual_seed(worker_seed)
 
 class WellDatasetForJEPA(Dataset):
     """
@@ -677,6 +689,7 @@ def get_train_dataloader_from_cfg(cfg, stage="train", rank=None, world_size=None
         offset=cfg.dataset.get("offset", None),
         subset_config_path=cfg.dataset.get("subset_config_path", None),
         noise_std=cfg[stage].get("noise_std", 0.0),
+        seed=cfg.get("seed", 42),
     )
 
 def get_val_dataloader_from_cfg(cfg, stage="train", rank=None, world_size=None):
@@ -740,7 +753,7 @@ def get_train_dataloader(
     if rank == 0:
         print(f"total number of block pairs in train dataset: {len(dataset)}")
     if world_size == 1:
-        sampler = None
+        sampler = EpochSeededSampler(len(dataset), seed) if shuffle else None
     else:
         sampler = DistributedSampler(
             dataset=dataset,
@@ -751,13 +764,7 @@ def get_train_dataloader(
             seed=seed,
         )
     
-    def worker_init_fn(worker_id: int):
-        worker_seed = torch.initial_seed() % 2**32
-        worker_seed = worker_seed + rank if rank is not None else worker_seed
-
-        random.seed(worker_seed)
-        np.random.seed(worker_seed)
-        torch.manual_seed(worker_seed)
+    worker_init_fn = partial(seed_worker, rank_offset=rank if rank is not None else 0)
 
     loader = DataLoader(
         dataset=dataset,
@@ -821,13 +828,7 @@ def get_val_dataloader(
             seed=seed,
         )
     
-    def worker_init_fn(worker_id: int):
-        worker_seed = torch.initial_seed() % 2**32
-        worker_seed = worker_seed + rank if world_size > 1 else worker_seed
-
-        random.seed(worker_seed)
-        np.random.seed(worker_seed)
-        torch.manual_seed(worker_seed)
+    worker_init_fn = partial(seed_worker, rank_offset=rank if world_size > 1 else 0)
 
     val_loader = DataLoader(
         dataset=dataset,
