@@ -13,8 +13,9 @@ Each run also gets results/<run_name>/seed<seed>/ with small plot-ready files: p
 alpha and zeta, linear and kNN, chosen penalty and k), run.json (epochs, val loss, GPU hours, peak
 memory, commit), and from scripts/diagnostics.py --run-dir: collapse.json (RankMe and stds, pooled and
 tokens), spectrum_<level>.csv, dim_std_<level>.csv, pca_val.csv (2-D PCA of pooled val embeddings with
-alpha and zeta). With --commit, these files and results/baselines.md are committed after every run and
-the current branch is pushed (a failed push is only reported).
+alpha and zeta). With --commit, these files and results/baselines.md are committed after every run, the
+branch is rebased on origin (git pull --rebase) and pushed. The rebase is skipped, and the results stay
+committed locally, if origin changed code this queue runs (QUEUE_CODE) or the rebase conflicts.
 """
 
 import argparse
@@ -34,6 +35,8 @@ REPO = Path(__file__).resolve().parent.parent
 RESULTS = REPO / "results" / "baselines.md"
 EMBEDDINGS = Path("embeddings")  # relative to REPO: score.py echoes the path, and REPO may contain spaces
 TRAIN_ATTEMPTS = 3
+QUEUE_CODE = ("physics_jepa/", "configs/", "analysis/", "score.py", "requirements.txt",
+              "scripts/run_pipeline.py", "scripts/export_npz.py", "scripts/diagnostics.py")
 HEADER = """# Baseline results (val)
 
 Written by `scripts/run_pipeline.py`, one row per run, in the order the runs finished.
@@ -142,9 +145,28 @@ def commit_results(name: str, seed: int, out_dir: Path) -> None:
     done = git("commit", "-m", f"Results: {name} seed {seed} (val probes, collapse diagnostics)\n\n"
                "Written by scripts/run_pipeline.py --commit.", "--", *paths)
     print(done.stdout or done.stderr, flush=True)
-    pushed = git("push", "origin", "HEAD")
-    print("pushed" if pushed.returncode == 0 else f"push failed (results are committed locally):\n{pushed.stderr}",
-          flush=True)
+    print(push_results(), flush=True)
+
+
+def push_results() -> str:
+    """git pull --rebase origin <branch>, then push; returns what happened (module docstring).
+
+    A teammate's merged PR makes origin newer than this checkout, and a plain push would be rejected.
+    Pulling code into the checkout the queue runs from would change the remaining runs, so the rebase
+    only goes ahead when origin's new commits leave QUEUE_CODE untouched.
+    """
+    branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    if (fetched := git("fetch", "origin", branch)).returncode:
+        return f"push skipped, fetch failed (results are committed locally):\n{fetched.stderr}"
+    upstream = git("diff", "--name-only", f"HEAD...origin/{branch}").stdout.split()
+    if touched := [p for p in upstream if p.startswith(QUEUE_CODE)]:
+        return (f"push skipped: origin/{branch} changed code this queue runs ({', '.join(touched)}); "
+                "results are committed locally")
+    if (rebased := git("pull", "--rebase", "--autostash", "origin", branch)).returncode:
+        git("rebase", "--abort")
+        return f"push skipped, rebase failed (results are committed locally):\n{rebased.stderr}"
+    pushed = git("push", "origin", branch)
+    return "pushed" if pushed.returncode == 0 else f"push failed (results are committed locally):\n{pushed.stderr}"
 
 
 def append_row(name: str, seed: int, epochs: str, s: dict, c: dict, facts: dict) -> None:
