@@ -1,12 +1,12 @@
 # HPC task: multi-seed baselines on NYU HPC Cloud Bursting
 
-Owner: teammate A. Goal: run the three baselines (VICReg, SIGReg, no regularizer) with **seeds 1 and 2** on HPC, using exactly the same code and configs as the local seed-0 runs, so we can report mean ± spread over 3 seeds.
+Owner: teammate A. Goal: run the three baselines (VICReg, SIGReg, no regularizer) with **seeds 1 and 2** on HPC, using exactly the same code and configs as the local seed-0 runs (git tag `runs-v1`), so we can report mean ± spread over 3 seeds.
 
 Read `AGENTS.md` first (team rules). Everything below is also fine to hand to your own AI assistant.
 
 ## Timeline
 - **Now** (doesn't depend on our code): steps 1-3 (access, environment, data). Expect 1-2 h.
-- **When the `setup` branch says the configs are final** (we'll ping the group, likely tonight): steps 4-6.
+- **When the tag `runs-v1` exists** (the frozen code + configs of the local seed-0 runs; we'll ping the group, likely tonight): steps 4-6. Use exactly that tag: `git fetch --tags && git checkout runs-v1`.
 - Target: all 6 runs finished by **Sat Dec 12, noon** so they make it into the video.
 
 ## 1. Access
