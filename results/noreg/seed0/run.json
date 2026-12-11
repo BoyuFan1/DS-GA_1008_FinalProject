@@ -1,0 +1,12 @@
+{
+  "run": "noreg",
+  "seed": 0,
+  "epochs": 15,
+  "num_frames": 4,
+  "export_commit": "67eb65f+dirty",
+  "results_commit": "67eb65f",
+  "date": "2026-12-11T04:12:52",
+  "val_loss": 1.7972656678466592e-06,
+  "hours": 2.729324546058973,
+  "peak_gb": 7.346762180328369
+}
