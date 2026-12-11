@@ -1,0 +1,157 @@
+"""Train -> export -> score (val) -> diagnostics, for a list of configs, one after another.
+
+Usage:
+  python scripts/run_pipeline.py configs/vicreg.yaml configs/sigreg.yaml configs/noreg.yaml [--seed 0]
+  python scripts/run_pipeline.py --floor configs/vicreg.yaml      # randomly initialized encoder, no training
+
+For each config: trains with python -m physics_jepa.train_jepa (resume is on, so a crash is retried from
+last.pt), exports embeddings of the final encoder with scripts/export_npz.py (+ val tokens), scores them
+on val with score.py, runs scripts/diagnostics.py, and appends one row to results/baselines.md.
+A finished run (last.pt at the final epoch) is not trained again. score.py runs on val only.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import torch
+
+from physics_jepa.run_utils import LAST_CHECKPOINT, git_info
+from physics_jepa.utils.hydra import compose
+
+REPO = Path(__file__).resolve().parent.parent
+RESULTS = REPO / "results" / "baselines.md"
+EMBEDDINGS = Path("embeddings")  # relative to REPO: score.py echoes the path, and REPO may contain spaces
+TRAIN_ATTEMPTS = 3
+HEADER = """# Baseline results (val)
+
+Written by `scripts/run_pipeline.py`, one row per run, in the order the runs finished.
+Probes: `python score.py <npz>` (val only; Ridge and kNN on z-scored labels, MSE of alpha and zeta,
+hyperparameters picked on val). Embeddings: final encoder, eval mode, no input noise, global average
+pooling (d = 128). Collapse: `analysis/collapse.py` on val, pooled vectors (N = 1,776) and spatial
+tokens (N = 1,776 x 196); dead = std <= 1e-3 x max std. Hours and peak memory from the run's metrics.jsonl.
+
+| run | seed | epochs | linear α | linear ζ | linear | kNN α | kNN ζ | kNN | RankMe pooled | RankMe tokens | dead pooled | std max / median pooled | std max / median tokens | val loss | GPU h | peak GB | commit |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+"""
+
+
+def run(cmd: list[str], log: Path | None = None) -> subprocess.CompletedProcess:
+    """Run a command from the repo root; stdout+stderr to `log` if given, else captured."""
+    print(f"[{datetime.now():%H:%M}] {' '.join(cmd)}", flush=True)
+    if log is None:
+        return subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
+    with open(log, "a", encoding="utf-8") as out:
+        return subprocess.run(cmd, cwd=REPO, stdout=out, stderr=subprocess.STDOUT)
+
+
+def run_dir_of(cfg) -> Path:
+    """The training run's folder, named as physics_jepa/train.py names it when train.resume is on."""
+    name = f"{cfg.dataset.name}-{cfg.dataset.num_frames}frames-{cfg.model.name}-jepa-{cfg.train.run_name}"
+    return REPO / cfg.out_path / f"{name}-seed{cfg.seed}"
+
+
+def finished(run_dir: Path, num_epochs: int) -> bool:
+    last = run_dir / LAST_CHECKPOINT
+    return last.exists() and torch.load(last, map_location="cpu", weights_only=False)["epoch"] >= num_epochs
+
+
+def train(config: Path, overrides: list[str], run_dir: Path, num_epochs: int) -> None:
+    for attempt in range(1, TRAIN_ATTEMPTS + 1):
+        if finished(run_dir, num_epochs):
+            return
+        run_dir.parent.mkdir(parents=True, exist_ok=True)
+        code = run([sys.executable, "-m", "physics_jepa.train_jepa", str(config), *overrides],
+                   log=run_dir.parent / f"{run_dir.name}.train.log").returncode
+        print(f"training attempt {attempt} exited with {code}", flush=True)
+    if not finished(run_dir, num_epochs):
+        raise RuntimeError(f"{run_dir} did not finish after {TRAIN_ATTEMPTS} attempts")
+
+
+def score_val(npz: Path) -> dict[str, float]:
+    """score.py on val -> its row: linear/kNN MSE per parameter, means, chosen penalty and k."""
+    out = run([sys.executable, "score.py", str(npz)])
+    row = next(line for line in out.stdout.splitlines() if line.startswith(str(npz)))
+    fields = row.split()
+    if len(fields) != 10:
+        raise RuntimeError(f"score.py: {row}\n{out.stderr}")
+    keys = ("F", "linear_alpha", "linear_zeta", "linear", "penalty", "knn_alpha", "knn_zeta", "knn", "k")
+    return dict(zip(keys, map(float, fields[1:])))
+
+
+def diagnostics(npz: Path, tag: str) -> dict:
+    out = run([sys.executable, "scripts/diagnostics.py", str(npz), "--split", "val", "--tag", tag])
+    if out.returncode != 0:
+        raise RuntimeError(out.stderr)
+    print(out.stdout, flush=True)
+    return json.loads((REPO / "results" / "collapse" / f"{tag}_val.json").read_text())["runs"][npz.stem]
+
+
+def run_facts(run_dir: Path | None) -> dict:
+    """Last val loss, GPU hours and peak memory from metrics.jsonl (empty for the random-init floor)."""
+    if run_dir is None:
+        return {}
+    lines = [json.loads(l) for l in (run_dir / "metrics.jsonl").read_text().splitlines()]
+    end = [d for d in lines if d.get("event") == "end"][-1]
+    return {"val_loss": [d for d in lines if "val/loss" in d][-1]["val/loss"],
+            "hours": end["compute/hours"], "peak_gb": end["compute/peak_mem_alloc_gb"]}
+
+
+def commit_label() -> str:
+    """Short commit of the code that produced a row, marked +dirty if the working tree had changes."""
+    info = git_info()
+    return info["git_commit"][:7] + ("+dirty" if info["git_dirty"] else "")
+
+
+def append_row(name: str, seed: int, epochs: str, s: dict, c: dict, facts: dict) -> None:
+    if not RESULTS.exists():
+        RESULTS.write_text(HEADER, encoding="utf-8")
+    p, t = c["pooled"], c.get("tokens", {})
+
+    def tok(key: str, fmt: str) -> str:
+        return format(t[key], fmt) if t else "-"
+
+    row = (f"| {name} | {seed} | {epochs} | {s['linear_alpha']:.4f} | {s['linear_zeta']:.4f} | {s['linear']:.4f} "
+           f"| {s['knn_alpha']:.4f} | {s['knn_zeta']:.4f} | {s['knn']:.4f} | {p['rankme']:.2f} | {tok('rankme', '.2f')} "
+           f"| {p['n_dead_dims']} | {p['std_max']:.3g} / {p['std_median']:.3g} "
+           f"| {tok('std_max', '.3g')} / {tok('std_median', '.3g')} "
+           f"| {format(facts['val_loss'], '.4f') if facts else '-'} | {format(facts['hours'], '.2f') if facts else '-'} "
+           f"| {format(facts['peak_gb'], '.1f') if facts else '-'} | {commit_label()} |\n")
+    with open(RESULTS, "a", encoding="utf-8") as f:
+        f.write(row)
+
+
+def evaluate(name: str, seed: int, epochs: str, export_args: list[str], run_dir: Path | None) -> None:
+    npz = EMBEDDINGS / f"{name}-seed{seed}.npz"
+    if run([sys.executable, "scripts/export_npz.py", *export_args, "--out", str(npz), "--tokens", "val"]).returncode:
+        raise RuntimeError(f"export of {name} failed")
+    append_row(name, seed, epochs, score_val(npz), diagnostics(npz, f"{name}-seed{seed}"), run_facts(run_dir))
+    print(f"appended {name} seed {seed} to {RESULTS}", flush=True)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("configs", nargs="+", type=Path)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--floor", action="store_true", help="evaluate a randomly initialized encoder instead of training")
+    args = ap.parse_args()
+    if "THE_WELL_DATA_DIR" not in os.environ:
+        ap.error("set THE_WELL_DATA_DIR")
+
+    for config in args.configs:
+        cfg = compose(str(config), [f"seed={args.seed}"])
+        if args.floor:
+            evaluate("random_init", args.seed, "0", ["--config", str(config), "--random-init", "--seed", str(args.seed)], None)
+            continue
+        run_dir = run_dir_of(cfg)
+        train(config, [f"seed={args.seed}"], run_dir, cfg.train.num_epochs)
+        evaluate(cfg.train.run_name, args.seed, str(cfg.train.num_epochs),
+                 ["--config", str(run_dir / "config.yaml"), "--ckpt", str(run_dir / LAST_CHECKPOINT)], run_dir)
+
+
+if __name__ == "__main__":
+    main()
