@@ -11,3 +11,4 @@ Commit column: `+dirty` means tracked files had uncommitted changes. The random_
 | run | seed | epochs | linear α | linear ζ | linear | kNN α | kNN ζ | kNN | RankMe pooled | RankMe tokens | dead pooled | std max / median pooled | std max / median tokens | val loss | GPU h | peak GB | commit |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | random_init | 0 | 0 | 0.4824 | 0.6862 | 0.5843 | 0.1446 | 0.6042 | 0.3744 | 36.60 | 70.86 | 0 | 0.155 / 0.0689 | 1.06 / 0.527 | - | - | - | f7e93fd+dirty |
+| vicreg | 0 | 15 | 0.1555 | 0.4612 | 0.3083 | 0.1747 | 0.3486 | 0.2616 | 61.88 | 127.52 | 0 | 0.124 / 0.0619 | 1.04 / 1.03 | 5.4312 | 2.78 | 7.3 | 5f4f69b |

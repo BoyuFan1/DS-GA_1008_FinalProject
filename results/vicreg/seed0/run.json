@@ -1,0 +1,12 @@
+{
+  "run": "vicreg",
+  "seed": 0,
+  "epochs": 15,
+  "num_frames": 4,
+  "export_commit": "5f4f69b+dirty",
+  "results_commit": "5f4f69b",
+  "date": "2026-12-10T22:36:17",
+  "val_loss": 5.431248188018799,
+  "hours": 2.7835402820507684,
+  "peak_gb": 7.346762180328369
+}
