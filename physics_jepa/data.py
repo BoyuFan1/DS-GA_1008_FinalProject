@@ -13,9 +13,23 @@ import torch.distributed as dist
 import random
 import weakref
 from collections import OrderedDict
+import json
 from functools import partial
 
 from .run_utils import EpochSeededSampler
+
+CHANNEL_STATS_DIR = Path(__file__).resolve().parent / "channel_stats"
+
+
+def load_channel_stats(dataset_name: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """Train-split per-channel mean and std, each (C, 1, 1, 1) to broadcast over (C, T, H, W)."""
+    path = CHANNEL_STATS_DIR / f"{dataset_name}.json"
+    if not path.exists():
+        raise FileNotFoundError(f"{path} not found: run python scripts/channel_stats.py --dataset {dataset_name}")
+    stats = json.loads(path.read_text())
+    mean = torch.tensor(stats["mean"], dtype=torch.float32).view(-1, 1, 1, 1)
+    std = torch.tensor(stats["std"], dtype=torch.float32).view(-1, 1, 1, 1)
+    return mean, std
 
 
 def seed_worker(worker_id: int, rank_offset: int = 0) -> None:
@@ -49,6 +63,7 @@ class WellDatasetForJEPA(Dataset):
         stride: int = None, # temporal overlap of training examples, default is num_frames
         subset_config_path: Optional[str | Path] = None, # path to config file containing subset_indices
         noise_std: float = 0.0, # standard deviation of Gaussian noise to add
+        channel_stats: Optional[Tuple[torch.Tensor, torch.Tensor]] = None, # (mean, std), each (C,1,1,1): standardize before the noise
         # HDF5 handle/cache tuning:
         max_open_files: int = 6,
         rdcc_nbytes: int = 512 * 1024**2,
@@ -66,6 +81,7 @@ class WellDatasetForJEPA(Dataset):
         self.stride = stride
         self.resolution = resolution
         self.noise_std = float(noise_std)
+        self.channel_stats = channel_stats
         if self.noise_std > 0:
             print(f"Adding Gaussian noise with std {self.noise_std}", flush=True)
 
@@ -247,6 +263,11 @@ class WellDatasetForJEPA(Dataset):
         if self.resolution is not None and tuple(ctx_t.shape[-2:]) != tuple(self.resolution):
             ctx_t = torch.nn.functional.interpolate(ctx_t, size=self.resolution, mode='bilinear', align_corners=False)
             tgt_t = torch.nn.functional.interpolate(tgt_t, size=self.resolution, mode='bilinear', align_corners=False)
+
+        if self.channel_stats is not None:
+            mean, std = self.channel_stats
+            ctx_t = (ctx_t - mean) / std
+            tgt_t = (tgt_t - mean) / std
 
         # Add Gaussian noise if specified
         if self.noise_std > 0:
@@ -637,6 +658,7 @@ def get_dataset(
     offset=None,
     subset_config_path=None,
     noise_std=0.0,
+    normalize=False,
 ):
 
     resolution = (resolution, resolution) if isinstance(resolution, int) else resolution
@@ -652,6 +674,7 @@ def get_dataset(
         stride=offset,
         subset_config_path=subset_config_path,
         noise_std=noise_std,
+        channel_stats=load_channel_stats(dataset_name) if normalize else None,
     )
 
 def get_dataset_metadata(dataset_name):
@@ -690,6 +713,7 @@ def get_train_dataloader_from_cfg(cfg, stage="train", rank=None, world_size=None
         subset_config_path=cfg.dataset.get("subset_config_path", None),
         noise_std=cfg[stage].get("noise_std", 0.0),
         seed=cfg.get("seed", 42),
+        normalize=cfg.dataset.get("normalize", False),
     )
 
 def get_val_dataloader_from_cfg(cfg, stage="train", rank=None, world_size=None):
@@ -709,6 +733,7 @@ def get_val_dataloader_from_cfg(cfg, stage="train", rank=None, world_size=None):
         resolution=cfg.dataset.get("resolution", None),
         offset=cfg.dataset.get("offset", None),
         noise_std=cfg[stage].get("noise_std", 0.0),
+        normalize=cfg.dataset.get("normalize", False),
     )
 
 def get_train_dataloader(
@@ -734,6 +759,7 @@ def get_train_dataloader(
         offset=None,
         subset_config_path=None,
         noise_std=0.0,
+        normalize=False,
     ):
     dataset = get_dataset(dataset_name,
                           num_frames, 
@@ -749,6 +775,7 @@ def get_train_dataloader(
                           offset=offset,
                           subset_config_path=subset_config_path,
                           noise_std=noise_std,
+                          normalize=normalize,
                         )
     if rank == 0:
         print(f"total number of block pairs in train dataset: {len(dataset)}")
@@ -801,6 +828,7 @@ def get_val_dataloader(
         resolution=None,
         offset=None,
         noise_std=0.0,
+        normalize=False,
     ):
     dataset = get_dataset(dataset_name, 
                           num_frames, 
@@ -815,6 +843,7 @@ def get_val_dataloader(
                           resolution=resolution,
                           offset=offset,
                           noise_std=noise_std,
+                          normalize=normalize,
                         )
     if world_size == 1:
         sampler = None
