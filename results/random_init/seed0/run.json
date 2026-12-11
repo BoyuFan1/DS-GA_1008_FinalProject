@@ -1,0 +1,9 @@
+{
+  "run": "random_init",
+  "seed": 0,
+  "epochs": 0,
+  "num_frames": 4,
+  "export_commit": "f7e93fd+dirty",
+  "results_commit": "449c690",
+  "date": "2026-12-10T22:26:52"
+}
