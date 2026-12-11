@@ -6,13 +6,16 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from matplotlib.container import ErrorbarContainer
+
+from analysis.plots import plot_bars
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 
-from make_figures import find_runs  # noqa: E402
+from make_figures import figure_probe_mse, figure_rankme, find_runs, split_note  # noqa: E402
 
-FIGURES = ("spectrum_pooled", "rankme", "dim_std_pooled", "probe_mse", "pca_alpha", "pca_zeta")
+FIGURES = ("spectrum_pooled", "rankme", "dim_std_pooled", "probe_mse", "pca_alpha", "pca_zeta", "pca_time")
 
 
 def write_csv(path: Path, header: list[str], rows: list[list]) -> None:
@@ -62,3 +65,28 @@ def test_every_figure_is_written(tmp_path: Path) -> None:
     for name in FIGURES:
         for ext in (".png", ".pdf"):
             assert (tmp_path / "fig" / f"{name}{ext}").stat().st_size > 0
+
+
+def test_error_bars_only_with_two_or_more_seeds(tmp_path: Path) -> None:
+    panels = {"p": {"vicreg": {"linear": [0.30, 0.32, 0.31]}, "sigreg": {"linear": [0.25]}}}
+    fig = plot_bars(panels, tmp_path / "bars", "MSE")
+    bars = [c for c in fig.axes[0].containers if isinstance(c, ErrorbarContainer)]
+    assert len(bars) == 1  # vicreg (3 seeds) has an error bar, sigreg (1 seed) has none
+
+
+def test_bar_titles_name_the_seeds(tmp_path: Path) -> None:
+    g = np.random.default_rng(0)
+    results = tmp_path / "results"
+    for run in ("random_init", "vicreg", "sigreg"):
+        write_seed(results / run / "seed0", g)
+    single = find_runs(results)
+    for seed in (1, 2):
+        for run in ("vicreg", "sigreg"):
+            write_seed(results / run / f"seed{seed}", g)
+    several = find_runs(results)
+
+    assert split_note(single) == "val, seed 0"
+    for runs, expected in ((single, "seed 0"), (several, "seeds")):
+        titles = [ax.get_title(loc="left") for figure in (figure_rankme, figure_probe_mse)
+                  for ax in figure(runs, tmp_path / "fig").axes]
+        assert titles and all(expected in t for t in titles), titles

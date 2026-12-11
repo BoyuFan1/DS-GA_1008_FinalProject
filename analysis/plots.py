@@ -17,7 +17,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import LinearSegmentedColormap, ListedColormap, to_rgba
+from matplotlib.colors import ListedColormap, Normalize, to_rgba
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from matplotlib.ticker import FuncFormatter, LogLocator
@@ -50,10 +50,12 @@ WASH_ALPHA = 0.12
 BAR_GAP = 0.6  # points
 REF_DASHES = ((0, (5, 3)), (0, (1.5, 1.5)), (0, (5, 1.5, 1.5, 1.5)))
 
-# One-hue ramp, light -> dark, for points colored by an ordered label (validated as an ordinal ramp:
-# the light end clears 2:1 contrast on white). Resampled evenly for any number of levels.
-LABEL_RAMP = ("#84b9f3", "#6aabf1", "#519ced", "#338ced", "#257de0", "#2370cd", "#1b64be", "#1757ac",
-              "#0f4a96", "#0e3d7e")
+# Points colored by an ordered label: viridis (perceptually uniform, readable with color-vision
+# deficiencies), its hue change keeping up to 9 levels apart. Low values take the green end, high the
+# dark purple one; the yellow end is cut off (1.3:1 contrast on white), so the light end clears 2:1.
+LABEL_CMAP = "viridis"
+LABEL_CMAP_RANGE = (0.75, 0.0)  # (lowest value, highest value) as positions on LABEL_CMAP
+MAX_DISCRETE_LEVELS = 12  # more distinct values than this get a continuous colorbar
 DRAW_ORDER_SEED = 0
 
 # Plotted floor for values that are exactly 0 on a log axis.
@@ -116,7 +118,8 @@ def save(fig: plt.Figure, out: str | Path) -> list[Path]:
     out.parent.mkdir(parents=True, exist_ok=True)
     paths = [out.with_suffix(".png"), out.with_suffix(".pdf")]
     for path in paths:
-        fig.savefig(path, dpi=300, bbox_inches="tight")
+        metadata = {"CreationDate": None} if path.suffix == ".pdf" else None  # same bytes on every run
+        fig.savefig(path, dpi=300, bbox_inches="tight", metadata=metadata)
     return paths
 
 
@@ -261,9 +264,9 @@ def tick_label(name: str) -> str:
 
 
 def label_colors(k: int) -> list[tuple]:
-    """k ordered levels -> k RGBA colors sampled evenly from LABEL_RAMP, light (low) to dark (high)."""
-    ramp = LinearSegmentedColormap.from_list("label", LABEL_RAMP)
-    return [ramp(t) for t in np.linspace(0, 1, k)]
+    """k ordered levels -> k RGBA colors sampled evenly over LABEL_CMAP_RANGE, low to high."""
+    cmap = plt.get_cmap(LABEL_CMAP)
+    return [cmap(t) for t in np.linspace(*LABEL_CMAP_RANGE, k)]
 
 
 def percent(share: float) -> str:
@@ -274,26 +277,31 @@ def percent(share: float) -> str:
 
 
 def plot_pca(runs: dict[str, tuple[ArrayLike, ArrayLike]], out: str | Path, label: str,
-             shares: dict[str, ArrayLike] | None = None) -> plt.Figure:
+             shares: dict[str, ArrayLike] | None = None, title: str | None = None) -> plt.Figure:
     """runs: {run_name: (coords (N, 2), values (N,))} -> one scatter panel per run, colored by value.
 
-    Every distinct value (pooled over runs) gets one color of label_colors, named on a discrete
-    colorbar. Points are drawn in a fixed random order so no level hides another. Both axes of a
-    panel share one scale, so a direction with little variance shows as a flat cloud; panels have
-    no ticks: they compare the shape of each embedding, not its scale (plot_stds shows scale).
-    shares: {run_name: (2,) variance share of PC1 and PC2}, shown in the axis labels.
+    Up to MAX_DISCRETE_LEVELS distinct values (pooled over runs) each get one color of label_colors,
+    named on a discrete colorbar; more values (e.g. time) get a continuous colorbar over the same
+    colors. Points are drawn in a fixed random order so no level hides another. Both axes of a panel
+    share one scale, so a direction with little variance shows as a flat cloud; panels have no ticks:
+    they compare the shape of each embedding, not its scale (plot_stds shows scale).
+    shares: {run_name: (2,) variance share of PC1 and PC2}, shown in the axis labels. title goes
+    above the panels, on the left.
     """
     levels = np.unique(np.concatenate([np.asarray(v, dtype=np.float64) for _, v in runs.values()]))
-    cmap = ListedColormap(label_colors(len(levels)))
+    discrete = len(levels) <= MAX_DISCRETE_LEVELS
+    cmap = ListedColormap(label_colors(len(levels) if discrete else 256))
+    norm = Normalize(-0.5, len(levels) - 0.5) if discrete else Normalize(levels[0], levels[-1])
     with plt.rc_context(STYLE):
         fig, axes = plt.subplots(1, len(runs), figsize=(TEXT_WIDTH, PCA_HEIGHT), squeeze=False,
                                  layout="constrained")
         for ax, (name, (coords, values)) in zip(axes[0], runs.items()):
-            coords = np.asarray(coords, dtype=np.float64)                         # (N, 2)
-            level = np.searchsorted(levels, np.asarray(values, dtype=np.float64))  # (N,)
+            coords = np.asarray(coords, dtype=np.float64)  # (N, 2)
+            values = np.asarray(values, dtype=np.float64)  # (N,)
+            color = np.searchsorted(levels, values) if discrete else values
             order = np.random.default_rng(DRAW_ORDER_SEED).permutation(len(coords))
-            points = ax.scatter(coords[order, 0], coords[order, 1], c=level[order], cmap=cmap,
-                                vmin=-0.5, vmax=len(levels) - 0.5, s=2, linewidths=0, rasterized=True)
+            points = ax.scatter(coords[order, 0], coords[order, 1], c=color[order], cmap=cmap, norm=norm,
+                                s=2, linewidths=0, rasterized=True)
             share = None if shares is None else shares.get(name)
             ax.set_xlabel("PC1" if share is None else f"PC1 ({percent(share[0])})")
             ax.set_ylabel("PC2" if share is None else f"PC2 ({percent(share[1])})")
@@ -302,9 +310,12 @@ def plot_pca(runs: dict[str, tuple[ArrayLike, ArrayLike]], out: str | Path, labe
             ax.set_xticks([])
             ax.set_yticks([])
             ax.grid(False)
-        bar = fig.colorbar(points, ax=axes[0], ticks=range(len(levels)), fraction=0.03, pad=0.01, aspect=15)
-        bar.ax.set_yticklabels([f"{v:g}" for v in levels])
+        bar = fig.colorbar(points, ax=axes[0], fraction=0.03, pad=0.01, aspect=15)
+        if discrete:
+            bar.set_ticks(range(len(levels)), labels=[f"{v:g}" for v in levels])
         bar.set_label(label)
         bar.outline.set_linewidth(0)
+        if title:
+            fig.suptitle(title, x=0.0, ha="left", fontsize=STYLE["axes.titlesize"])
     save(fig, out)
     return fig
