@@ -14,15 +14,22 @@ and overlaid spectrum and per-dimension std figures per level
 (<tag>_<split>[_tokens]_spectrum.{png,pdf}, <tag>_<split>[_tokens]_dim_std.{png,pdf}).
 The run name is the file name without .npz. Only train and val are allowed: the
 test split is for score.py --test alone.
+
+With --run-dir DIR (one .npz only), also writes the run's plot-ready files to DIR:
+collapse.json (scalar metrics per level, PCA variance shares), spectrum_<level>.csv,
+dim_std_<level>.csv, and pca_<split>.csv (pooled embeddings on their top two principal
+axes, with each sample's id, alpha and zeta).
 """
 
 import argparse
+import csv
 import json
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
 
-from analysis.collapse import collapse_report
+from analysis.collapse import collapse_report, pca_2d
 from analysis.plots import plot_dim_std, plot_spectrum
 
 ARRAYS = ("per_dim_std", "spectrum")
@@ -51,6 +58,32 @@ def load_tokens(path: Path, split: str, max_rows: int, seed: int = 0) -> np.ndar
     return Z
 
 
+def write_csv(path: Path, header: list[str], rows: Iterable[Iterable[object]]) -> None:
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(header)
+        writer.writerows([f"{v:.8g}" if isinstance(v, float) else v for v in row] for row in rows)
+
+
+def write_run_dir(run_dir: Path, path: Path, split: str, reports: dict[str, dict]) -> None:
+    """Plot-ready files of one run (module docstring). reports: level -> collapse_report of that level."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    for level, r in reports.items():
+        write_csv(run_dir / f"spectrum_{level}.csv", ["index", "singular_value"],
+                  ((i, float(v)) for i, v in enumerate(r["spectrum"])))
+        write_csv(run_dir / f"dim_std_{level}.csv", ["dim", "std"],
+                  ((i, float(v)) for i, v in enumerate(r["per_dim_std"])))
+    with np.load(path) as data:
+        X, y, ids = data[f"X_{split}"], data[f"y_{split}"], data[f"ids_{split}"]   # (N, d), (N, 2), (N,)
+    coords, share = pca_2d(X)                                                       # (N, 2), (2,)
+    write_csv(run_dir / f"pca_{split}.csv", ["id", "pc1", "pc2", "alpha", "zeta"],
+              ((str(i), float(c[0]), float(c[1]), float(l[0]), float(l[1])) for i, c, l in zip(ids, coords, y)))
+    summary = {level: {k: v for k, v in r.items() if k not in ARRAYS} for level, r in reports.items()}
+    (run_dir / "collapse.json").write_text(json.dumps(
+        {"split": split, "source": path.as_posix(), **summary,
+         "pca_pooled_variance_share": [float(v) for v in share]}, indent=2))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("paths", nargs="+", type=Path)
@@ -59,7 +92,10 @@ def main() -> None:
     ap.add_argument("--tag", default="diagnostics", help="prefix of every output file")
     ap.add_argument("--max-token-rows", type=int, default=400_000,
                     help="random subsample of token rows above this (val has 1,776 x 196 = 348,096)")
+    ap.add_argument("--run-dir", type=Path, help="also write this run's plot-ready files here (one .npz only)")
     args = ap.parse_args()
+    if args.run_dir is not None and len(args.paths) != 1:
+        ap.error("--run-dir takes exactly one .npz")
 
     runs = {level: {} for level in LEVELS}
     for path in args.paths:
@@ -68,11 +104,12 @@ def main() -> None:
         if tokens is not None:
             runs["tokens"][path.stem] = tokens
 
-    summary = {name: {} for name in runs["pooled"]}
+    reports = {name: {} for name in runs["pooled"]}
     for level, level_runs in runs.items():
         for name, Z in level_runs.items():
-            report = collapse_report(Z)
-            summary[name][level] = {k: v for k, v in report.items() if k not in ARRAYS}
+            reports[name][level] = collapse_report(Z)
+    summary = {name: {level: {k: v for k, v in r.items() if k not in ARRAYS} for level, r in levels.items()}
+               for name, levels in reports.items()}
 
     args.out.mkdir(parents=True, exist_ok=True)
     stem = args.out / f"{args.tag}_{args.split}"
@@ -90,6 +127,9 @@ def main() -> None:
             print(f"{name:<24} {level:<7} {r['n']:8d} {r['d']:5d} {r['rankme']:8.2f} {r['n_dead_dims']:5d}"
                   f" {r['std_max']:9.3g} {r['std_median']:9.3g} {r['var_top1']:6.3f} {r['var_top10']:6.3f}")
     print(f"wrote {stem}.json and figures")
+    if args.run_dir is not None:
+        write_run_dir(args.run_dir, args.paths[0], args.split, reports[args.paths[0].stem])
+        print(f"wrote {args.run_dir}")
 
 
 if __name__ == "__main__":

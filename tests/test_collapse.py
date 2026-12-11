@@ -6,6 +6,7 @@ import torch
 
 from analysis.collapse import (
     collapse_report,
+    pca_2d,
     per_dim_std,
     rankme,
     rankme_from_spectrum,
@@ -126,3 +127,23 @@ def test_run_colors_follow_the_run_not_its_position() -> None:
     b = run_styles(["vicreg", "noreg"])
     assert a["vicreg"] == b["vicreg"] and a["noreg"] == b["noreg"]
     assert len({s["color"] for s in a.values()}) == 3
+
+
+def test_pca_2d_recovers_the_two_main_axes() -> None:
+    g = rng()
+    n = 4000
+    Z = np.zeros((n, 5))
+    Z[:, 3] = 3.0 * g.normal(size=n)                  # main axis: dimension 3
+    Z[:, 1] = 1.0 * g.normal(size=n)                  # second axis: dimension 1
+    Z += 7.0                                          # offset carries no variance
+    coords, share = pca_2d(Z)
+    assert coords.shape == (n, 2)
+    # sample noise tilts the axes slightly, so compare by correlation; the sign convention makes it positive
+    assert np.corrcoef(coords[:, 0], Z[:, 3])[0, 1] > 0.999
+    assert np.corrcoef(coords[:, 1], Z[:, 1])[0, 1] > 0.999
+    np.testing.assert_allclose(share, [0.9, 0.1], atol=0.01)
+
+
+def test_pca_2d_sign_does_not_depend_on_the_input_sign() -> None:
+    Z = low_rank(300, 6, 3)
+    np.testing.assert_allclose(pca_2d(Z)[0], pca_2d(-Z)[0] * -1, atol=1e-8)

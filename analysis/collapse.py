@@ -90,6 +90,22 @@ def variance_share(s: np.ndarray, top: int) -> float:
     return float(var[:top].sum() / total)
 
 
+def pca_2d(Z: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
+    """Z: (N, d) -> coordinates (N, 2) on the top two principal axes of the column-centered Z, and the
+    share of variance each axis explains (2,).
+
+    Each axis is signed so that its largest-magnitude loading is positive (deterministic across runs).
+    """
+    Z = as_matrix(Z)
+    Zc = Z - Z.mean(axis=0)
+    _, s, vt = np.linalg.svd(Zc, full_matrices=False)
+    axes = vt[:2]                                                       # (2, d)
+    axes = axes * np.sign(axes[np.arange(len(axes)), np.abs(axes).argmax(axis=1)])[:, None]
+    var = s**2
+    share = var[:2] / var.sum() if var.sum() > 0 else np.zeros(len(axes))
+    return Zc @ axes.T, share
+
+
 def collapse_report(Z: ArrayLike, dead_rel_std: float = 1e-3) -> dict[str, Any]:
     """Z: (N, d) -> every collapse metric of Z in one dict.
 

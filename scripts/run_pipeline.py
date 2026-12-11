@@ -8,6 +8,13 @@ For each config: trains with python -m physics_jepa.train_jepa (resume is on, so
 last.pt), exports embeddings of the final encoder with scripts/export_npz.py (+ val tokens), scores them
 on val with score.py, runs scripts/diagnostics.py, and appends one row to results/baselines.md.
 A finished run (last.pt at the final epoch) is not trained again. score.py runs on val only.
+
+Each run also gets results/<run_name>/seed<seed>/ with small plot-ready files: probe.json (val MSE of
+alpha and zeta, linear and kNN, chosen penalty and k), run.json (epochs, val loss, GPU hours, peak
+memory, commit), and from scripts/diagnostics.py --run-dir: collapse.json (RankMe and stds, pooled and
+tokens), spectrum_<level>.csv, dim_std_<level>.csv, pca_val.csv (2-D PCA of pooled val embeddings with
+alpha and zeta). With --commit, these files and results/baselines.md are committed after every run and
+the current branch is pushed (a failed push is only reported).
 """
 
 import argparse
@@ -20,7 +27,7 @@ from pathlib import Path
 
 import torch
 
-from physics_jepa.run_utils import LAST_CHECKPOINT, git_info
+from physics_jepa.run_utils import LAST_CHECKPOINT
 from physics_jepa.utils.hydra import compose
 
 REPO = Path(__file__).resolve().parent.parent
@@ -83,8 +90,9 @@ def score_val(npz: Path) -> dict[str, float]:
     return dict(zip(keys, map(float, fields[1:])))
 
 
-def diagnostics(npz: Path, tag: str) -> dict:
-    out = run([sys.executable, "scripts/diagnostics.py", str(npz), "--split", "val", "--tag", tag])
+def diagnostics(npz: Path, tag: str, run_dir: Path) -> dict:
+    out = run([sys.executable, "scripts/diagnostics.py", str(npz), "--split", "val", "--tag", tag,
+               "--run-dir", str(run_dir)])
     if out.returncode != 0:
         raise RuntimeError(out.stderr)
     print(out.stdout, flush=True)
@@ -101,10 +109,42 @@ def run_facts(run_dir: Path | None) -> dict:
             "hours": end["compute/hours"], "peak_gb": end["compute/peak_mem_alloc_gb"]}
 
 
+def git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True)
+
+
 def commit_label() -> str:
-    """Short commit of the code that produced a row, marked +dirty if the working tree had changes."""
-    info = git_info()
-    return info["git_commit"][:7] + ("+dirty" if info["git_dirty"] else "")
+    """Short commit of the code that produced a row, +dirty if tracked files had uncommitted changes
+    (untracked files, such as new results, do not count)."""
+    commit = git("rev-parse", "--short=7", "HEAD").stdout.strip() or "unknown"
+    return commit + ("+dirty" if git("status", "--porcelain", "--untracked-files=no").stdout.strip() else "")
+
+
+def write_run_files(out_dir: Path, npz: Path, name: str, seed: int, epochs: str, s: dict, facts: dict) -> None:
+    """probe.json and run.json of one run (module docstring). run.json records both the commit of the code
+    that exported the embeddings (from export_npz.py's <npz>.json) and the commit that wrote these files."""
+    export = json.loads((REPO / npz.with_suffix(".json")).read_text())
+    probe = {"split": "val",
+             "linear": {"alpha": s["linear_alpha"], "zeta": s["linear_zeta"], "mean": s["linear"],
+                        "ridge_penalty": s["penalty"]},
+             "knn": {"alpha": s["knn_alpha"], "zeta": s["knn_zeta"], "mean": s["knn"], "k": int(s["k"])}}
+    run_info = {"run": name, "seed": seed, "epochs": int(epochs), "num_frames": int(s["F"]),
+                "export_commit": export["git_commit"][:7] + ("+dirty" if export["git_dirty"] else ""),
+                "results_commit": commit_label(), "date": datetime.now().isoformat(timespec="seconds"), **facts}
+    (out_dir / "probe.json").write_text(json.dumps(probe, indent=2))
+    (out_dir / "run.json").write_text(json.dumps(run_info, indent=2))
+
+
+def commit_results(name: str, seed: int, out_dir: Path) -> None:
+    """Commit results/baselines.md and the run's results folder (nothing else), then push the branch."""
+    paths = [str(RESULTS.relative_to(REPO)), str(out_dir.relative_to(REPO))]
+    git("add", "--", *paths)
+    done = git("commit", "-m", f"Results: {name} seed {seed} (val probes, collapse diagnostics)\n\n"
+               "Written by scripts/run_pipeline.py --commit.", "--", *paths)
+    print(done.stdout or done.stderr, flush=True)
+    pushed = git("push", "origin", "HEAD")
+    print("pushed" if pushed.returncode == 0 else f"push failed (results are committed locally):\n{pushed.stderr}",
+          flush=True)
 
 
 def append_row(name: str, seed: int, epochs: str, s: dict, c: dict, facts: dict) -> None:
@@ -125,12 +165,19 @@ def append_row(name: str, seed: int, epochs: str, s: dict, c: dict, facts: dict)
         f.write(row)
 
 
-def evaluate(name: str, seed: int, epochs: str, export_args: list[str], run_dir: Path | None) -> None:
+def evaluate(name: str, seed: int, epochs: str, export_args: list[str], run_dir: Path | None,
+             commit: bool = False) -> None:
     npz = EMBEDDINGS / f"{name}-seed{seed}.npz"
     if run([sys.executable, "scripts/export_npz.py", *export_args, "--out", str(npz), "--tokens", "val"]).returncode:
         raise RuntimeError(f"export of {name} failed")
-    append_row(name, seed, epochs, score_val(npz), diagnostics(npz, f"{name}-seed{seed}"), run_facts(run_dir))
-    print(f"appended {name} seed {seed} to {RESULTS}", flush=True)
+    out_dir = REPO / "results" / name / f"seed{seed}"
+    scores, facts = score_val(npz), run_facts(run_dir)
+    collapse = diagnostics(npz, f"{name}-seed{seed}", out_dir)
+    write_run_files(out_dir, npz, name, seed, epochs, scores, facts)
+    append_row(name, seed, epochs, scores, collapse, facts)
+    print(f"appended {name} seed {seed} to {RESULTS} and wrote {out_dir}", flush=True)
+    if commit:
+        commit_results(name, seed, out_dir)
 
 
 def main() -> None:
@@ -138,6 +185,7 @@ def main() -> None:
     ap.add_argument("configs", nargs="+", type=Path)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--floor", action="store_true", help="evaluate a randomly initialized encoder instead of training")
+    ap.add_argument("--commit", action="store_true", help="commit and push each run's results when it is done")
     args = ap.parse_args()
     if "THE_WELL_DATA_DIR" not in os.environ:
         ap.error("set THE_WELL_DATA_DIR")
@@ -145,12 +193,14 @@ def main() -> None:
     for config in args.configs:
         cfg = compose(str(config), [f"seed={args.seed}"])
         if args.floor:
-            evaluate("random_init", args.seed, "0", ["--config", str(config), "--random-init", "--seed", str(args.seed)], None)
+            evaluate("random_init", args.seed, "0", ["--config", str(config), "--random-init", "--seed", str(args.seed)],
+                     None, args.commit)
             continue
         run_dir = run_dir_of(cfg)
         train(config, [f"seed={args.seed}"], run_dir, cfg.train.num_epochs)
         evaluate(cfg.train.run_name, args.seed, str(cfg.train.num_epochs),
-                 ["--config", str(run_dir / "config.yaml"), "--ckpt", str(run_dir / LAST_CHECKPOINT)], run_dir)
+                 ["--config", str(run_dir / "config.yaml"), "--ckpt", str(run_dir / LAST_CHECKPOINT)], run_dir,
+                 args.commit)
 
 
 if __name__ == "__main__":
