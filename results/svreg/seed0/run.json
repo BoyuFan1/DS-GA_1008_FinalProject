@@ -1,0 +1,12 @@
+{
+  "run": "svreg",
+  "seed": 0,
+  "epochs": 15,
+  "num_frames": 4,
+  "export_commit": "7ee1560+dirty",
+  "results_commit": "7ee1560",
+  "date": "2026-12-11T06:59:18",
+  "val_loss": 0.1037648543715477,
+  "hours": 2.6466705402400756,
+  "peak_gb": 7.346619129180908
+}
