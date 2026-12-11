@@ -35,6 +35,7 @@ Read `AGENTS.md` first (team rules). Everything below is also fine to hand to yo
 
 ## 3. Data
 - Download active_matter on HPC (don't upload from a laptop): Hugging Face `polymathic-ai/active_matter`, ~52 GB, e.g. with `hf download polymathic-ai/active_matter --repo-type dataset --local-dir <DIR>/active_matter`.
+- Set `JEPA_CKPT_DIR` to a checkpoint folder whose path does **not** contain the letters `seed` (train.py sends such runs to a different W&B project, `physics-jepa-seeds`). Our W&B project: entity `yy5915-new-york-university`, project `physics-jepa` (ask Fermat for an invite).
 - Set `THE_WELL_DATA_DIR=<DIR>` so that `$THE_WELL_DATA_DIR/active_matter/data/{train,valid,test}/*.hdf5` exists. Check the file counts match ours (ask in the group).
 
 ## 4. Slurm script
