@@ -12,6 +12,7 @@ seed: 0
 
 dataset:
   num_frames: 4
+  normalize: true           # standardize each channel with train-split stats (physics_jepa/channel_stats/), before the noise
 
 model:
   objective: "jepa"
@@ -20,7 +21,7 @@ model:
   loss: "gaussian_matching" # anti-collapse: "vicreg" (std/cov terms) or "gaussian_matching" (SIGReg)
 
 train:
-  num_epochs: 30
+  num_epochs: 15            # team budget (course yaml: 30); the cosine schedule spans these 15 epochs
   batch_size: 8
   target_global_batch_size: 256
   report_every: 100
@@ -43,8 +44,10 @@ train:
   # Added on top of the baseline (physics_jepa/train.py):
   resume: true              # fixed run dir <JEPA_CKPT_DIR>/<name>-seed<seed>, continue from its last.pt
   ckpt_every_updates: 10    # also write last.pt every 10 optimizer updates (spot instances)
-  amp: null                 # null = fp32; "bf16" = autocast for encoder/predictor, loss in fp32
+  amp: bf16                 # null = fp32; bf16 = autocast for encoder/predictor, loss in fp32 (results/smoke_test.md)
   deterministic: false      # cudnn.deterministic
+  cudnn_benchmark: false    # on was within run-to-run noise (+1% and +4% in two 300-step tests)
+  val_every: 2              # val loss every 2nd epoch and after the last (baseline: every epoch)
   fix_warmup: true          # false = baseline bug: warmup epochs ignored for map-style datasets
   fix_grad_accum: true      # false = baseline: optimizer step at micro-batch 0, remainder leaks across epochs
   bcs_resample: true        # false = baseline bug: the same SIGReg slices at every step
