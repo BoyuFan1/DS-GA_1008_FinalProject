@@ -27,3 +27,6 @@ embeddings/
 *.h5
 *.hdf5
 *.egg-info/
+
+# The report's figures are committed (the baseline's figures/ rule above ignores every other figures/ folder)
+!report/figures/
