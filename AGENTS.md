@@ -35,6 +35,15 @@ Team of 3. Goal: design our own anti-collapse term R(Z) for the baseline JEPA, c
 - One branch per person or per experiment line (`setup`, `vicreg-runs`, `criterion-<name>`, ...). Merge into `main` through a pull request that a teammate has looked at.
 - Commit messages say what changed and why. Results-producing commits mention the config they belong to.
 
+### Commit conventions
+1. **Branches.** `main` is updated only through pull requests. `setup` is the integration branch and is also updated only through pull requests; the one exception is the results the training queue commits automatically. Every piece of work gets its own git worktree and branch, named `<type>/<short-name>`, e.g. `feat/pooled-vicreg`, `fig/data-peek`, `docs/report-skeleton`.
+2. **What goes into git.** Code, configs, tests, docs, small files under `results/` (CSV/JSON, each < 1 MB), and PNG/PDF figures under `report/figures/`. **Never in git:** data, checkpoints, `.npz`, `wandb/`, GIFs and videos, and any file > 5 MB. Those go to the team Google Drive; the PR states their Drive path.
+3. **Commit message format.** `<type>(<scope>): <imperative summary, <= 72 characters>`, with `type` one of `feat`, `fix`, `exp`, `fig`, `docs`, `test`, `chore`, `results`. The body says why the change was made and how it was verified (tests run, which run, W&B link). The training queue's automatic commits use `results(<method>/seed<k>): val linear X kNN Y`.
+4. **One commit, one change.** `pytest` passes before every commit. Every algorithmic change sits behind a config switch whose default keeps the current behavior. Do not reformat unrelated code.
+5. **Pull requests** say what was done, why, and how it was verified. A PR is merged only after at least one other team member has reviewed it.
+6. **Tag before formal runs.** The code for formal experiments is tagged (`runs-vN`) before the runs start; a tag, once set, never moves.
+7. **AI-written commits** carry a `Co-Authored-By` trailer, so the report's LLM-usage statement can be traced.
+
 ## Repo layout
 - The baseline code (github.com/helenqu/physical-representation-learning, pinned commit recorded in the commit message) is imported unchanged as ONE commit tagged `baseline`. We must submit a diff against it (`git diff baseline`), so **keep changes to baseline files minimal** and never refactor or reformat baseline code.
 - Our anti-collapse criteria live in one module (e.g. `physics_jepa/criteria.py`), one function per criterion, selected by config.
