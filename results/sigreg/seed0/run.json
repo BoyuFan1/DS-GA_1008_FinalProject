@@ -1,0 +1,12 @@
+{
+  "run": "sigreg",
+  "seed": 0,
+  "epochs": 15,
+  "num_frames": 4,
+  "export_commit": "3021514+dirty",
+  "results_commit": "3021514",
+  "date": "2026-12-11T01:21:33",
+  "val_loss": 0.6730688810348511,
+  "hours": 2.624458050529162,
+  "peak_gb": 7.604029655456543
+}
