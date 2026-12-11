@@ -488,6 +488,12 @@ class Trainer:
             if self.train_cfg.get("bcs_resample", False):
                 self.bcs = BCS(num_slices=self.train_cfg.num_slices)
             loss_fn = partial(vicreg_loss_bcs, sim_coeff=self.train_cfg.sim_coeff, bcs_coeff=self.train_cfg.bcs_coeff, num_slices=self.train_cfg.num_slices, bcs=self.bcs)
+        elif self.cfg.model.get("loss") == "svreg":
+            from .criteria import svreg_loss_3d
+            from functools import partial
+            # n_chunks=5 as in the VICReg loss built by get_model_and_loss_cnn
+            loss_fn = partial(svreg_loss_3d, sim_coeff=self.train_cfg.sim_coeff, svreg_coeff=self.train_cfg.svreg_coeff,
+                              num_slices=self.train_cfg.svreg_num_slices, n_chunks=5)
 
         if self.world_size > 1:
             for component in model_components:

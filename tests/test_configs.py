@@ -29,6 +29,14 @@ def test_only_anti_collapse_settings_differ(other: str) -> None:
     assert {k for k in a if a[k] != b[k]} <= ANTI_COLLAPSE
 
 
+def test_svreg_is_vicreg_with_another_regularizer() -> None:
+    vicreg, svreg = flat("vicreg"), flat("svreg")
+    assert svreg.keys() - vicreg.keys() == {"train.svreg_coeff", "train.svreg_num_slices"}
+    assert vicreg.keys() <= svreg.keys()
+    assert {k for k in vicreg if vicreg[k] != svreg[k]} == {"model.loss", "train.run_name"}
+    assert svreg["model.loss"] == "svreg" and svreg["train.svreg_coeff"] > 0
+
+
 def test_anti_collapse_settings() -> None:
     vicreg, sigreg, noreg = flat("vicreg"), flat("sigreg"), flat("noreg")
     assert sigreg["model.loss"] == "gaussian_matching" and sigreg["train.bcs_coeff"] > 0
