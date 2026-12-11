@@ -16,8 +16,11 @@ from torch.utils.data import Sampler
 LAST_CHECKPOINT = "last.pt"
 
 
-def seed_everything(seed: int | None, deterministic: bool = False) -> int:
-    """Seed python, numpy and torch (CPU + CUDA); draw and return a seed if none is given."""
+def seed_everything(seed: int | None, deterministic: bool = False, benchmark: bool = False) -> int:
+    """Seed python, numpy and torch (CPU + CUDA); draw and return a seed if none is given.
+
+    benchmark lets cuDNN time several convolution algorithms and keep the fastest (input shapes are fixed here).
+    """
     if seed is None:
         seed = int.from_bytes(os.urandom(4), "little") % 2**31
     random.seed(seed)
@@ -25,7 +28,7 @@ def seed_everything(seed: int | None, deterministic: bool = False) -> int:
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
     torch.backends.cudnn.deterministic = deterministic
-    torch.backends.cudnn.benchmark = False
+    torch.backends.cudnn.benchmark = benchmark
     return seed
 
 
@@ -98,7 +101,7 @@ def git_info() -> dict[str, Any]:
     return {"git_commit": commit, "git_dirty": dirty}
 
 
-def compute_info(amp: str | None, seed: int, deterministic: bool) -> dict[str, Any]:
+def compute_info(amp: str | None, seed: int, deterministic: bool, cudnn_benchmark: bool) -> dict[str, Any]:
     """Static facts needed for the compute accounting of a run."""
     props = torch.cuda.get_device_properties(0)
     return {
@@ -109,6 +112,7 @@ def compute_info(amp: str | None, seed: int, deterministic: bool) -> dict[str, A
         "mixed_precision": amp or "off",
         "seed": seed,
         "deterministic": deterministic,
+        "cudnn_benchmark": cudnn_benchmark,
         "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
         **git_info(),
     }

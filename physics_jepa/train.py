@@ -38,7 +38,8 @@ class Trainer:
         self.cfg = cfg
         self.train_cfg = cfg[stage]
         self.deterministic = self.train_cfg.get("deterministic", False)
-        self.cfg.seed = seed_everything(self.cfg.get("seed", None), deterministic=self.deterministic)
+        self.cudnn_benchmark = self.train_cfg.get("cudnn_benchmark", False)
+        self.cfg.seed = seed_everything(self.cfg.get("seed", None), deterministic=self.deterministic, benchmark=self.cudnn_benchmark)
         self.amp = self.train_cfg.get("amp", None)
         self.amp_dtype = AMP_DTYPES[self.amp]
         self.bcs = None
@@ -94,7 +95,7 @@ class Trainer:
                 config=OmegaConf.to_container(self.cfg),
                 id=self.resume_state["wandb_id"] if self.resume_state is not None else None,
                 resume="allow")
-            wandb.config.update(compute_info(self.amp, self.cfg.seed, self.deterministic), allow_val_change=True)
+            wandb.config.update(compute_info(self.amp, self.cfg.seed, self.deterministic, self.cudnn_benchmark), allow_val_change=True)
 
         self.training_loop(model_components, loss_fn, optimizer, run_name)
 
@@ -216,7 +217,7 @@ class Trainer:
         run_start = time.time()
         if self.rank == 0:
             append_jsonl(metrics_path, {"event": "start", "start_epoch": start_epoch, "start_batch": start_batch,
-                                        **compute_info(self.amp, self.cfg.seed, self.deterministic)})
+                                        **compute_info(self.amp, self.cfg.seed, self.deterministic, self.cudnn_benchmark)})
 
         if self.rank == 0:
             epochs = tqdm(range(start_epoch, self.train_cfg.num_epochs))
@@ -319,10 +320,13 @@ class Trainer:
             for loss_name, loss_values in epoch_losses_dict.items():
                 epoch_losses_dict[loss_name] = torch.stack(loss_values).mean().item()
 
-            val_losses_dict = self.val(model_components, loss_fn, epoch)
-            if val_losses_dict is not None:
-                distprint(f"Epoch {epoch} val loss: {val_losses_dict['val/loss']}", local_rank=self.rank)
-                append_jsonl(metrics_path, val_losses_dict)
+            # baseline: val after every epoch; train.val_every: n validates every n-th epoch and after the last
+            val_every = self.train_cfg.get("val_every", 1)
+            if (epoch + 1) % val_every == 0 or epoch + 1 == self.train_cfg.num_epochs:
+                val_losses_dict = self.val(model_components, loss_fn, epoch)
+                if val_losses_dict is not None:
+                    distprint(f"Epoch {epoch} val loss: {val_losses_dict['val/loss']}", local_rank=self.rank)
+                    append_jsonl(metrics_path, val_losses_dict)
 
             if self.rank == 0 and (epoch+1) % self.train_cfg.save_every == 0 and epoch > 0:
                 if not out_path.exists():
