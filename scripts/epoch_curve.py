@@ -10,7 +10,7 @@ scripts/run_pipeline.py. Existing results are reused: results/<method>-ep<E>/see
 results/<method>/seed<seed>/. Up to --parallel epochs are evaluated at once.
 
 After each method, results/epoch_curve.md and results/epoch_curve.png (+ .pdf) are rewritten from every method in
-METHODS that has results; with --commit they are committed with the new results folders and pushed.
+METHODS that has results (epochs whose encoder is not saved yet, e.g. of a paused run, are skipped); with --commit they are committed with the new results folders and pushed.
 Best epoch: the lowest val mean = (linear + kNN) / 2 over all saved epochs, the same rule for every method.
 """
 
@@ -23,10 +23,12 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
+import torch
+
 from analysis.plots import plot_epoch_curves
 from run_pipeline import EMBEDDINGS, REPO, diagnostics, git, push_results, run, score_val, write_run_files
 
-METHODS = ("pooledvc-s4", "vicreg", "sigreg", "svreg", "noreg")
+METHODS = ("pooledvc-s4", "vicreg", "pooledvc-s1", "sigreg", "svreg", "noreg")
 EPOCHS = (2, 4, 6, 8, 10, 12, 14, 15)
 FINAL_EPOCH = 15
 PROBE_PANEL = ("pooledvc-s4", "vicreg")     # second panel of the figure: linear and kNN of these
@@ -41,6 +43,15 @@ def log(msg: str) -> None:
 def checkpoint(run_dir: Path, epoch: int) -> Path:
     """The encoder after `epoch` epochs: ConvEncoder_<epoch - 1>.pth, or last.pt for the final epoch."""
     return run_dir / ("last.pt" if epoch == FINAL_EPOCH else f"ConvEncoder_{epoch - 1}.pth")
+
+
+def available(run_dir: Path, epoch: int) -> bool:
+    """The encoder after `epoch` epochs exists: its ConvEncoder file, or a last.pt that reached the final epoch
+    (a run that is paused or still training has a last.pt from an earlier epoch)."""
+    path = checkpoint(run_dir, epoch)
+    if not path.exists():
+        return False
+    return epoch != FINAL_EPOCH or torch.load(path, map_location="cpu", weights_only=False)["epoch"] >= FINAL_EPOCH
 
 
 def result_dirs(method: str, epoch: int, seed: int) -> list[Path]:
@@ -157,8 +168,10 @@ def main() -> None:
     ckpt_dir = Path(os.environ["JEPA_CKPT_DIR"])
     for method in args.methods:
         run_dir = ckpt_dir / f"active_matter-4frames-cnn-jepa-{method}-seed{args.seed}"
-        todo = [e for e in EPOCHS if load_row(method, e, args.seed) is None]
-        log(f"{method}: evaluating epochs {todo or 'none'} (the others are reused)")
+        missing = [e for e in EPOCHS if load_row(method, e, args.seed) is None]
+        todo = [e for e in missing if available(run_dir, e)]
+        log(f"{method}: evaluating epochs {todo or 'none'} (the others are reused"
+            + (f"; not saved yet: {[e for e in missing if e not in todo]})" if len(todo) < len(missing) else ")"))
         with ThreadPoolExecutor(max_workers=args.parallel) as pool:
             futures = {e: pool.submit(evaluate, method, e, args.seed, run_dir) for e in todo}
         new_dirs = []

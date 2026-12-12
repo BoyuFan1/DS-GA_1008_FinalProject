@@ -6,7 +6,9 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 
 from analysis.plots import plot_epoch_curves  # noqa: E402
-from epoch_curve import best, checkpoint, render  # noqa: E402
+import torch  # noqa: E402
+
+from epoch_curve import available, best, checkpoint, render  # noqa: E402
 
 
 def row(epoch: int, mean: float) -> dict:
@@ -18,6 +20,15 @@ def test_checkpoint_of_each_epoch() -> None:
     assert checkpoint(Path("run"), 2).name == "ConvEncoder_1.pth"
     assert checkpoint(Path("run"), 14).name == "ConvEncoder_13.pth"
     assert checkpoint(Path("run"), 15).name == "last.pt"
+
+
+def test_available_skips_missing_and_unfinished_checkpoints(tmp_path) -> None:
+    torch.save({"epoch": 9}, tmp_path / "last.pt")
+    (tmp_path / "ConvEncoder_1.pth").touch()
+
+    assert available(tmp_path, 2) and not available(tmp_path, 4) and not available(tmp_path, 15)
+    torch.save({"epoch": 15}, tmp_path / "last.pt")
+    assert available(tmp_path, 15)
 
 
 def test_best_is_lowest_mean_then_earliest_epoch() -> None:
