@@ -43,6 +43,28 @@
       "status": "ok",
       "commit": "33bd4e8",
       "ended": "2026-12-11T20:09"
+    },
+    {
+      "name": "svreg-ep6",
+      "seed": 0,
+      "stage": "refs",
+      "epochs": 6,
+      "coeff": null,
+      "wandb": "-",
+      "linear_alpha": 0.167,
+      "linear_zeta": 0.4113,
+      "linear": 0.2892,
+      "knn_alpha": 0.5005,
+      "knn_zeta": 0.5907,
+      "knn": 0.5456,
+      "mean": 0.4174,
+      "rankme_pooled": 9.488777379372282,
+      "rankme_tokens": 19.434351558765613,
+      "between_share": 0.029105488017888384,
+      "val_loss": 0.2214677780866623,
+      "status": "ok",
+      "commit": "1a13695",
+      "ended": "2026-12-11T20:16"
     }
   ],
   "notes": []

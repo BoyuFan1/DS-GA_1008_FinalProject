@@ -1,0 +1,10 @@
+{
+  "run": "svreg-ep6",
+  "seed": 0,
+  "epochs": 6,
+  "num_frames": 4,
+  "export_commit": "1a13695+dirty",
+  "results_commit": "1a13695",
+  "date": "2026-12-11T20:16:37",
+  "val_loss": 0.2214677780866623
+}
