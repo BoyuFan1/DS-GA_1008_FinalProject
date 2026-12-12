@@ -35,7 +35,7 @@ from pathlib import Path
 
 from physics_jepa.run_utils import LAST_CHECKPOINT
 from physics_jepa.utils.hydra import compose
-from run_pipeline import (EMBEDDINGS, REPO, commit_label, diagnostics, finished, git, push_results, run, run_dir_of,
+from run_pipeline import (EMBEDDINGS, QUEUE_CODE, REPO, diagnostics, finished, git, push_results, run, run_dir_of,
                           run_facts, score_val, write_run_files)
 
 VARIANTS = ("s1", "s2", "s3", "s4")
@@ -50,6 +50,14 @@ POLL_SECONDS = 30
 STATE = REPO / "results" / "criterion_screen.json"
 SCREEN = REPO / "results" / "criterion_screen.md"
 CONFIGS = REPO / "configs"
+
+
+def code_commit() -> str:
+    """Last commit that changed code the queue runs (QUEUE_CODE and this script), +dirty if such tracked files have
+    uncommitted changes. HEAD itself moves with every results commit, so it would not name the code."""
+    paths = [*QUEUE_CODE, "scripts/run_queue_criterion.py"]
+    commit = git("log", "-1", "--format=%h", "--abbrev=7", "--", *paths).stdout.strip() or "unknown"
+    return commit + ("+dirty" if git("status", "--porcelain", "--untracked-files=no", "--", *paths).stdout.strip() else "")
 
 
 def log(msg: str) -> None:
@@ -189,7 +197,7 @@ def render(state: dict) -> str:
            "(linear + kNN) / 2, the ranking rule. 6-epoch rows: 6 epochs of the 15-epoch cosine schedule; the baseline",
            "references (`<baseline>-ep6`) are the baselines' own ConvEncoder_5.pth, not retrained. between share =",
            "pooled variance / token variance (`analysis.collapse.between_share`). W&B: logging mode of the run",
-           "(offline runs are synced later). commit: code of the export (+dirty: uncommitted tracked changes).", "",
+           "(offline runs are synced later). commit: last commit of the code the queue runs (+dirty: uncommitted changes to it).", "",
            "## 6-epoch runs, sorted by mean", "", *table(short), "",
            "## Full runs (15 epochs), sorted by mean", "", *(table(full) if full else ["(none yet)"]), "",
            "## Decisions", "", *([f"- {n}" for n in state["notes"]] or ["(none yet)"]), ""]
@@ -250,7 +258,7 @@ def stage_refs(state: dict, seed: int, ckpt_dir: Path) -> None:
             row["status"] = "ok"
         except Exception as e:  # noqa: BLE001 - a failed run is recorded and skipped
             row["status"] = f"evaluation failed: {e}"
-        row["commit"] = commit_label()
+        row["commit"] = code_commit()
         record(state, row)
 
 
@@ -283,7 +291,7 @@ def screen_run(state: dict, seed: int, stage: str, variant: str, coeff: float | 
         except Exception as e:  # noqa: BLE001 - a failed run is recorded and skipped
             status = f"evaluation failed: {e}"
     row["status"] = status
-    row["commit"] = commit_label()
+    row["commit"] = code_commit()
     record(state, row)
     return row if status == "ok" else None
 
@@ -296,7 +304,7 @@ def guarded(state: dict, seed: int, stage: str, variant: str, coeff: float | Non
         log(f"stage {stage} pooledvc-{variant} coeff {coeff}: unexpected error {e!r}")
         record(state, {"name": f"pooledvc-{variant}" + ("" if coeff is None else f"-c{coeff:g}"), "seed": seed,
                        "stage": stage, "epochs": until_epoch, "coeff": coeff, "variant": variant,
-                       "status": f"queue error: {e!r}", "commit": commit_label()})
+                       "status": f"queue error: {e!r}", "commit": code_commit()})
 
 
 def ranked_variants(state: dict) -> list[str]:
