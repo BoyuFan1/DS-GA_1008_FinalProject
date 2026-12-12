@@ -105,8 +105,8 @@ def test_runs_option_keeps_the_given_runs_in_order(tmp_path: Path) -> None:
         find_runs(tmp_path, ["vicreg-ep99"])
 
 
-def test_eight_runs_fit_and_epoch_runs_keep_their_method_color() -> None:
-    names = ["vicreg-ep8", "sigreg", "noreg", "svreg", "pooledvc-s4-ep6", "pooledvc-s4", "a", "b"]
+def test_eight_runs_fit_and_every_method_keeps_its_color() -> None:
+    names = ["vicreg-ep8", "sigreg", "noreg", "svreg", "pooledvc-s4", "pooledvc-s4-ep6", "a", "b"]
     styles = run_styles(["random_init", *names])
 
     assert len({s["color"] for n, s in styles.items() if n != "random_init"}) == 8
@@ -114,6 +114,14 @@ def test_eight_runs_fit_and_epoch_runs_keep_their_method_color() -> None:
     assert run_styles(["vicreg", "vicreg-ep8"])["vicreg-ep8"] != run_styles(["vicreg"])["vicreg"]
     with pytest.raises(ValueError):
         run_styles([*names, "c"])
+
+
+def test_ours_main_color_alone_and_for_the_earlier_epoch_lighter_shade_for_the_later() -> None:
+    both = run_styles(["pooledvc-s4", "pooledvc-s4-ep6"])
+    alone = run_styles(["pooledvc-s4"])["pooledvc-s4"]
+
+    assert both["pooledvc-s4-ep6"] == alone and both["pooledvc-s4"] != alone
+    assert alone["color"] not in {run_styles([b])[b]["color"] for b in ("vicreg", "sigreg", "svreg", "noreg")}
 
 
 def test_display_names_of_the_new_runs() -> None:

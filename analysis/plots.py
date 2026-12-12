@@ -34,12 +34,17 @@ PCA_HEIGHT = 1.55
 LEGEND_HEIGHT = 0.3  # inches above the axes for a two-row legend
 ROTATE_TICKS_ABOVE = 5  # bar charts with more runs than this slant their run names
 
-# Categorical slots (light surface): the reference palette's eight hues, the first six in this order; the eight
-# pass the adjacent-pair CVD and normal-vision checks (dataviz validate_palette.js). Not every pair is far
-# apart, so each slot also has its own dash pattern, and bars carry their run's name.
-SLOTS = ("#257de0", "#f47230", "#00b894", "#6a4ce2", "#ee7fac", "#008a17", "#f2a600", "#ec4647")
-DASHES = ("-", "--", "-.", (0, (5, 1, 1, 1, 1, 1)), (0, (1, 1)), (0, (8, 2)), (0, (3, 1, 1, 1)), (0, (2, 2)))
+# One color per method in every figure. Categorical slots (light surface), from the reference palette: the four
+# baselines keep figures-report's colors; other runs take the free slots (green, yellow). Each slot has its own
+# dash pattern and bars carry their run's name, since not every pair of hues is far apart for every reader.
+SLOTS = ("#257de0", "#f47230", "#00b894", "#6a4ce2", "#008a17", "#f2a600")
+DASHES = ("-", "--", "-.", (0, (5, 1, 1, 1, 1, 1)), (0, (8, 2)), (0, (3, 1, 1, 1)))
 FIXED_SLOT = {"vicreg": 0, "sigreg": 1, "noreg": 2, "svreg": 3}
+# Our criterion: a color no baseline uses, and a lighter shade of it for a second epoch of the same run in one
+# figure (the earlier epoch takes the main color: "Ours (ep 6)" crimson, "Ours (ep 15)" light). Each shade
+# passes the CVD and normal-vision checks against each baseline color and against the other shade.
+OURS = "pooledvc-s4"
+OURS_SHADES = (("#c2185b", "-"), ("#e994c8", (0, (4, 1.5))))
 REFERENCE = "random_init"
 REFERENCE_COLOR = "#8c8c8c"
 TEXT_COLOR = "#191919"
@@ -95,21 +100,34 @@ STYLE = {
 }
 
 
+def epoch_of(name: str) -> float:
+    """Run name -> the epoch in its "-ep<k>" suffix; a run without one is the final encoder (inf)."""
+    match = EPOCH_SUFFIX.fullmatch(name.lower())
+    return int(match[2]) if match else float("inf")
+
+
 def run_styles(names: list[str]) -> dict[str, dict]:
-    """Line style (color, linestyle) of every run name, stable across figures."""
+    """Line style (color, linestyle) of every run name, stable across figures: a method's color everywhere."""
     free = [i for i in range(len(SLOTS)) if i not in FIXED_SLOT.values()]
+    ours = sorted((n for n in names if method_of(n) == OURS), key=epoch_of)
+    if len(ours) > len(OURS_SHADES):
+        raise ValueError(f"more than {len(OURS_SHADES)} runs of {OURS} in one figure")
     styles, used = {}, set()
     for name in names:
         key = method_of(name)
         if key == REFERENCE:
             styles[name] = {"color": REFERENCE_COLOR, "linestyle": ":"}
             continue
+        if key == OURS:
+            color, dash = OURS_SHADES[ours.index(name)]
+            styles[name] = {"color": color, "linestyle": dash}
+            continue
         if key in FIXED_SLOT and FIXED_SLOT[key] not in used:  # a second epoch of the same method: next free slot
             slot = FIXED_SLOT[key]
         elif free:
             slot = free.pop(0)
         else:
-            raise ValueError(f"more than {len(SLOTS)} runs in one figure: facet them instead")
+            raise ValueError("more runs than colors in one figure: facet them instead")
         used.add(slot)
         styles[name] = {"color": SLOTS[slot], "linestyle": DASHES[slot]}
     return styles
@@ -348,6 +366,41 @@ def plot_pca(runs: dict[str, tuple[ArrayLike, ArrayLike]], out: str | Path, labe
 
 
 Curve = tuple[list[int], list[float]]   # (epochs, values)
+SLIDE_STYLE = {**STYLE, "font.size": 12, "axes.titlesize": 12, "axes.labelsize": 12, "legend.fontsize": 11,
+               "xtick.labelsize": 11, "ytick.labelsize": 11, "lines.linewidth": 2.0}
+SLIDE_SIZE = (6.4, 4.2)   # inches
+
+
+def draw_mean_curves(ax: plt.Axes, means: dict[str, Curve], styles: dict[str, dict], labels: dict[str, str],
+                     best: dict[str, tuple[int, float]], marker: float, star: float, note: float) -> None:
+    """One line per run of its val mean over epochs; a star at each run's best epoch, annotated (3 decimals)."""
+    for name, (x, y) in means.items():
+        ax.plot(x, y, marker="o", markersize=marker, label=labels.get(name, name), **styles[name])
+    for name, (epoch, value) in best.items():
+        ax.plot([epoch], [value], marker="*", markersize=star, color=styles[name]["color"],
+                markeredgecolor="white", markeredgewidth=0.5, linestyle="none", zorder=4)
+        ax.annotate(f"{value:.3f}", (epoch, value), textcoords="offset points", xytext=(0, -1.7 * note),
+                    ha="center", fontsize=note, color=TEXT_COLOR, zorder=5)
+    ax.set_xticks(sorted({e for x, _ in means.values() for e in x}))
+    ax.set_xlabel("epoch")
+    ax.set_ylabel("val MSE (lower is better)")
+    ax.margins(y=0.15)
+
+
+def plot_epoch_curve_slides(means: dict[str, Curve], out: str | Path, labels: dict[str, str] | None = None,
+                            best: dict[str, tuple[int, float]] | None = None) -> list[Path]:
+    """Slide version of plot_epoch_curves' left panel: val mean vs epoch per run, best-epoch stars, legend below."""
+    labels, best = labels or {}, best or {}
+    styles = run_styles(list(means))
+    with plt.rc_context(SLIDE_STYLE):
+        fig, ax = plt.subplots(figsize=SLIDE_SIZE)
+        draw_mean_curves(ax, means, styles, labels, best, marker=4, star=16, note=10)
+        ax.set_title("Val MSE, mean of linear and kNN probes (star: best epoch)", loc="left")
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=3)
+        fig.tight_layout()
+    paths = save(fig, out)
+    plt.close(fig)
+    return paths
 
 
 def plot_epoch_curves(means: dict[str, Curve], probes: dict[str, dict[str, Curve]], out: str | Path,
@@ -363,13 +416,7 @@ def plot_epoch_curves(means: dict[str, Curve], probes: dict[str, dict[str, Curve
     styles = run_styles(list(dict.fromkeys([*means, *probes])))
     with plt.rc_context(STYLE):
         fig, (left, right) = plt.subplots(1, 2, figsize=(2 * COLUMN_WIDTH, FIGURE_HEIGHT + 0.8))
-        for name, (x, y) in means.items():
-            left.plot(x, y, marker="o", markersize=2.5, label=labels.get(name, name), **styles[name])
-        for name, (epoch, value) in best.items():
-            left.plot([epoch], [value], marker="*", markersize=9, color=styles[name]["color"],
-                      markeredgecolor="white", markeredgewidth=0.5, linestyle="none", zorder=4)
-            left.annotate(f"{value:.3f}", (epoch, value), textcoords="offset points", xytext=(0, -11),
-                          ha="center", fontsize=6.5, color=TEXT_COLOR, zorder=5)
+        draw_mean_curves(left, means, styles, labels, best, marker=2.5, star=9, note=6.5)
         left.set_title("Mean of linear and kNN (star: best epoch)", loc="left")
         for name, curves in probes.items():
             for probe, dash in (("linear", "-"), ("knn", "--")):

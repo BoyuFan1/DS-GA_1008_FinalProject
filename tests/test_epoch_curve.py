@@ -5,7 +5,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 
-from analysis.plots import plot_epoch_curves  # noqa: E402
+from analysis.plots import plot_epoch_curve_slides, plot_epoch_curves  # noqa: E402
 import torch  # noqa: E402
 
 from epoch_curve import available, best, checkpoint, render  # noqa: E402
@@ -51,3 +51,5 @@ def test_epoch_curve_figure(tmp_path) -> None:
                               labels={"pooledvc-s4": "Ours (pooled VC)"}, best={"pooledvc-s4": (4, 0.3)})
 
     assert [p.suffix for p in paths] == [".png", ".pdf"] and all(p.stat().st_size > 0 for p in paths)
+    slides = plot_epoch_curve_slides({"pooledvc-s4": curve}, tmp_path / "slides", best={"pooledvc-s4": (4, 0.3)})
+    assert all(p.stat().st_size > 0 for p in slides)

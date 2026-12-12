@@ -10,7 +10,8 @@ scripts/run_pipeline.py. Existing results are reused: results/<method>-ep<E>/see
 results/<method>/seed<seed>/. Up to --parallel epochs are evaluated at once.
 
 After each method, results/epoch_curve.md (every method in METHODS) and results/epoch_curve.png (+ .pdf;
-FIGURE_METHODS, pooledvc-s4 labelled "Ours (pooled VC)", a star at each best epoch) are rewritten from the methods
+FIGURE_METHODS, pooledvc-s4 labelled "Ours (pooled VC)", a star at each best epoch) and its slide version
+results/figures_v2/epoch_curve_slides.png (+ .pdf, the left panel only) are rewritten from the methods
 that have results (epochs whose encoder is not saved yet, e.g. of a paused run, are skipped); with --commit they are committed with the new results folders and pushed.
 Best epoch: the lowest val mean = (linear + kNN) / 2 over all saved epochs, the same rule for every method.
 """
@@ -26,7 +27,7 @@ from pathlib import Path
 
 import torch
 
-from analysis.plots import plot_epoch_curves
+from analysis.plots import plot_epoch_curve_slides, plot_epoch_curves
 from run_pipeline import EMBEDDINGS, REPO, diagnostics, git, push_results, run, score_val, write_run_files
 
 METHODS = ("pooledvc-s4", "vicreg", "pooledvc-s1", "sigreg", "svreg", "noreg")
@@ -38,6 +39,7 @@ LABELS = {"pooledvc-s4": "Ours (pooled VC)", "vicreg": "VICReg", "sigreg": "SIGR
           "noreg": "No reg."}               # figure labels (baselines spelled as in make_figures)
 TABLE = REPO / "results" / "epoch_curve.md"
 FIGURE = REPO / "results" / "epoch_curve"
+SLIDES = REPO / "results" / "figures_v2" / "epoch_curve_slides"
 
 
 def log(msg: str) -> None:
@@ -144,7 +146,8 @@ def publish(seed: int, commit: bool, method: str, new_dirs: list[Path]) -> None:
     probes = {m: {p: ([r["epoch"] for r in shown[m]], [r[p] for r in shown[m]]) for p in ("linear", "knn")}
               for m in PROBE_PANEL if m in shown}
     stars = {m: (best(rows)["epoch"], best(rows)["mean"]) for m, rows in shown.items()}
-    figures = plot_epoch_curves(means, probes, FIGURE, labels=LABELS, best=stars)
+    figures = [*plot_epoch_curves(means, probes, FIGURE, labels=LABELS, best=stars),
+               *plot_epoch_curve_slides(means, SLIDES, labels=LABELS, best=stars)]
     log(f"wrote {TABLE.relative_to(REPO)} and {', '.join(str(p.relative_to(REPO)) for p in figures)}")
     if not commit:
         return
