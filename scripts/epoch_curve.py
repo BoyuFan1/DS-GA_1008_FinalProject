@@ -9,8 +9,9 @@ noise, --tokens val) -> score.py on val -> diagnostics -> results/<method>-ep<E>
 scripts/run_pipeline.py. Existing results are reused: results/<method>-ep<E>/seed<seed>/ and, for E = 15,
 results/<method>/seed<seed>/. Up to --parallel epochs are evaluated at once.
 
-After each method, results/epoch_curve.md and results/epoch_curve.png (+ .pdf) are rewritten from every method in
-METHODS that has results (epochs whose encoder is not saved yet, e.g. of a paused run, are skipped); with --commit they are committed with the new results folders and pushed.
+After each method, results/epoch_curve.md (every method in METHODS) and results/epoch_curve.png (+ .pdf;
+FIGURE_METHODS, pooledvc-s4 labelled "Ours (pooled VC)", a star at each best epoch) are rewritten from the methods
+that have results (epochs whose encoder is not saved yet, e.g. of a paused run, are skipped); with --commit they are committed with the new results folders and pushed.
 Best epoch: the lowest val mean = (linear + kNN) / 2 over all saved epochs, the same rule for every method.
 """
 
@@ -31,7 +32,10 @@ from run_pipeline import EMBEDDINGS, REPO, diagnostics, git, push_results, run, 
 METHODS = ("pooledvc-s4", "vicreg", "pooledvc-s1", "sigreg", "svreg", "noreg")
 EPOCHS = (2, 4, 6, 8, 10, 12, 14, 15)
 FINAL_EPOCH = 15
+FIGURE_METHODS = ("pooledvc-s4", "vicreg", "sigreg", "svreg", "noreg")   # the table has every method
 PROBE_PANEL = ("pooledvc-s4", "vicreg")     # second panel of the figure: linear and kNN of these
+LABELS = {"pooledvc-s4": "Ours (pooled VC)", "vicreg": "VICReg", "sigreg": "SIGReg", "svreg": "SVReg",
+          "noreg": "No reg."}               # figure labels (baselines spelled as in make_figures)
 TABLE = REPO / "results" / "epoch_curve.md"
 FIGURE = REPO / "results" / "epoch_curve"
 
@@ -135,10 +139,12 @@ def publish(seed: int, commit: bool, method: str, new_dirs: list[Path]) -> None:
     """Rewrite the table and the figure from all results; commit and push them with the new folders."""
     curves = {m: rows for m in METHODS if (rows := curve(m, seed))}
     TABLE.write_text(render(curves, seed), encoding="utf-8")
-    means = {m: ([r["epoch"] for r in rows], [r["mean"] for r in rows]) for m, rows in curves.items()}
-    probes = {m: {p: ([r["epoch"] for r in curves[m]], [r[p] for r in curves[m]]) for p in ("linear", "knn")}
-              for m in PROBE_PANEL if m in curves}
-    figures = plot_epoch_curves(means, probes, FIGURE)
+    shown = {m: rows for m, rows in curves.items() if m in FIGURE_METHODS}
+    means = {m: ([r["epoch"] for r in rows], [r["mean"] for r in rows]) for m, rows in shown.items()}
+    probes = {m: {p: ([r["epoch"] for r in shown[m]], [r[p] for r in shown[m]]) for p in ("linear", "knn")}
+              for m in PROBE_PANEL if m in shown}
+    stars = {m: (best(rows)["epoch"], best(rows)["mean"]) for m, rows in shown.items()}
+    figures = plot_epoch_curves(means, probes, FIGURE, labels=LABELS, best=stars)
     log(f"wrote {TABLE.relative_to(REPO)} and {', '.join(str(p.relative_to(REPO)) for p in figures)}")
     if not commit:
         return

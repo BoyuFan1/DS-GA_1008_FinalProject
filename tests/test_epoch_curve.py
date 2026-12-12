@@ -47,6 +47,7 @@ def test_render_marks_the_best_epoch_and_summarizes() -> None:
 def test_epoch_curve_figure(tmp_path) -> None:
     curve = ([2, 4, 15], [0.4, 0.3, 0.35])
     paths = plot_epoch_curves({"pooledvc-s4": curve, "vicreg": curve},
-                              {"pooledvc-s4": {"linear": curve, "knn": curve}}, tmp_path / "curve")
+                              {"pooledvc-s4": {"linear": curve, "knn": curve}}, tmp_path / "curve",
+                              labels={"pooledvc-s4": "Ours (pooled VC)"}, best={"pooledvc-s4": (4, 0.3)})
 
     assert [p.suffix for p in paths] == [".png", ".pdf"] and all(p.stat().st_size > 0 for p in paths)

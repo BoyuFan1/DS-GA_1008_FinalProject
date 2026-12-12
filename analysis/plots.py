@@ -131,31 +131,40 @@ def plot_dim_std(runs: dict[str, ArrayLike], out: str | Path) -> plt.Figure:
 Curve = tuple[list[int], list[float]]   # (epochs, values)
 
 
-def plot_epoch_curves(means: dict[str, Curve], probes: dict[str, dict[str, Curve]], out: str | Path) -> list[Path]:
+def plot_epoch_curves(means: dict[str, Curve], probes: dict[str, dict[str, Curve]], out: str | Path,
+                      labels: dict[str, str] | None = None, best: dict[str, tuple[int, float]] | None = None) -> list[Path]:
     """Model selection over training (scripts/epoch_curve.py); returns the saved paths.
 
-    means: {run_name: (epochs, val mean of the linear and kNN MSE)} -> left panel, one line per run.
+    means: {run_name: (epochs, val mean of the linear and kNN MSE)} -> left panel, one line per run;
+    best: {run_name: (epoch, value)} -> a star there, annotated with the value (3 decimals).
     probes: {run_name: {"linear": (epochs, MSE), "knn": (epochs, MSE)}} -> right panel; color = run,
-    solid = linear, dashed = kNN.
+    solid = linear, dashed = kNN. labels: {run_name: legend label}; styles stay keyed by run name.
     """
+    labels, best = labels or {}, best or {}
     styles = run_styles(list(dict.fromkeys([*means, *probes])))
     with plt.rc_context(STYLE):
-        fig, (left, right) = plt.subplots(1, 2, figsize=(2 * COLUMN_WIDTH, FIGURE_HEIGHT + 0.6))
+        fig, (left, right) = plt.subplots(1, 2, figsize=(2 * COLUMN_WIDTH, FIGURE_HEIGHT + 0.8))
         for name, (x, y) in means.items():
-            left.plot(x, y, marker="o", markersize=2.5, label=name, **styles[name])
-        left.set_title("Val mean of linear and kNN MSE", loc="left")
+            left.plot(x, y, marker="o", markersize=2.5, label=labels.get(name, name), **styles[name])
+        for name, (epoch, value) in best.items():
+            left.plot([epoch], [value], marker="*", markersize=9, color=styles[name]["color"],
+                      markeredgecolor="white", markeredgewidth=0.5, linestyle="none", zorder=4)
+            left.annotate(f"{value:.3f}", (epoch, value), textcoords="offset points", xytext=(0, -11),
+                          ha="center", fontsize=6.5, color=TEXT_COLOR, zorder=5)
+        left.set_title("Mean of linear and kNN (star: best epoch)", loc="left")
         for name, curves in probes.items():
             for probe, dash in (("linear", "-"), ("knn", "--")):
                 x, y = curves[probe]
                 right.plot(x, y, marker="o", markersize=2.5, color=styles[name]["color"], linestyle=dash,
-                           label=f"{name} {'kNN' if probe == 'knn' else probe}")
+                           label=f"{labels.get(name, name)} {'kNN' if probe == 'knn' else probe}")
         right.set_title("Val MSE per probe", loc="left")
         epochs = sorted({e for x, _ in means.values() for e in x})
         for ax in (left, right):
             ax.set_xticks(epochs)
             ax.set_xlabel("epoch")
             ax.set_ylabel("val MSE (lower is better)")
-            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.28), ncol=3)
+            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.28), ncol=2)
+        left.margins(y=0.15)
         fig.tight_layout()
     paths = save(fig, out)
     plt.close(fig)
