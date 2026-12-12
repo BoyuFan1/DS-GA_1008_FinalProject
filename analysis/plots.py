@@ -126,3 +126,35 @@ def plot_dim_std(runs: dict[str, ArrayLike], out: str | Path) -> plt.Figure:
     fig = overlay(curves, "dimension (sorted)", "std", "Per-dimension std")
     save(fig, out)
     return fig
+
+
+Curve = tuple[list[int], list[float]]   # (epochs, values)
+
+
+def plot_epoch_curves(means: dict[str, Curve], probes: dict[str, dict[str, Curve]], out: str | Path) -> list[Path]:
+    """Model selection over training (scripts/epoch_curve.py); returns the saved paths.
+
+    means: {run_name: (epochs, val mean of the linear and kNN MSE)} -> left panel, one line per run.
+    probes: {run_name: {"linear": (epochs, MSE), "knn": (epochs, MSE)}} -> right panel; color = run,
+    solid = linear, dashed = kNN.
+    """
+    styles = run_styles(list(dict.fromkeys([*means, *probes])))
+    with plt.rc_context(STYLE):
+        fig, (left, right) = plt.subplots(1, 2, figsize=(2 * COLUMN_WIDTH, FIGURE_HEIGHT))
+        for name, (x, y) in means.items():
+            left.plot(x, y, marker="o", markersize=2.5, label=name, **styles[name])
+        left.set_title("Val mean of linear and kNN MSE", loc="left")
+        for name, curves in probes.items():
+            for probe, dash in (("linear", "-"), ("knn", "--")):
+                x, y = curves[probe]
+                right.plot(x, y, marker="o", markersize=2.5, color=styles[name]["color"], linestyle=dash,
+                           label=f"{name} {'kNN' if probe == 'knn' else probe}")
+        right.set_title("Val MSE per probe", loc="left")
+        for ax in (left, right):
+            ax.set_xlabel("epoch")
+            ax.set_ylabel("val MSE (lower is better)")
+            ax.legend(loc="best")
+        fig.tight_layout()
+    paths = save(fig, out)
+    plt.close(fig)
+    return paths
