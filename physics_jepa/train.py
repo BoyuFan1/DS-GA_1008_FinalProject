@@ -43,6 +43,7 @@ class Trainer:
         self.amp = self.train_cfg.get("amp", None)
         self.amp_dtype = AMP_DTYPES[self.amp]
         self.bcs = None
+        self.pooled_reg = None  # criteria.PooledVC, set by JepaTrainer when train.pooled_reg.enabled
         self.out_path = None
         self.resume_state = None
 
@@ -130,6 +131,7 @@ class Trainer:
             "optimizer": optimizer.state_dict(),
             "lr_scheduler": lr_scheduler.state_dict() if lr_scheduler is not None else None,
             "bcs_step": self.bcs.step if self.bcs is not None else None,
+            "pooled_reg": self.pooled_reg.state_dict() if self.pooled_reg is not None else None,
             "epoch": epoch,
             "next_batch": next_batch,
             "updates": updates,
@@ -207,6 +209,8 @@ class Trainer:
                 lr_scheduler.load_state_dict(state["lr_scheduler"])
             if self.bcs is not None:
                 self.bcs.step = state["bcs_step"]
+            if self.pooled_reg is not None:
+                self.pooled_reg.load_state_dict(state.get("pooled_reg"))
             set_rng_state(state["rng"])
             start_epoch, start_batch = state["epoch"], state["next_batch"]
             updates, elapsed_offset = state["updates"], state["elapsed_sec"]

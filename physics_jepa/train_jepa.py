@@ -3,12 +3,14 @@ from pathlib import Path
 from omegaconf import OmegaConf
 import torch
 
+from .criteria import PooledVC
 from .train import Trainer
 from .utils.hydra import compose
 
 class JepaTrainer(Trainer):
     def __init__(self, cfg):
         super().__init__(cfg)
+        self.pooled_reg = PooledVC.from_cfg(self.train_cfg.get("pooled_reg"))
 
     def pred_fn(self, batch, model_components, loss_fn):
         encoder, predictor = model_components
@@ -24,6 +26,11 @@ class JepaTrainer(Trainer):
             loss_dict = loss_fn(pred.unsqueeze(2), tgt_embed.unsqueeze(2))
         else:
             loss_dict = loss_fn(pred, tgt_embed)
+
+        # train.pooled_reg: between-sample term on the pooled encoder outputs; reads/writes its queue only in training
+        if self.pooled_reg is not None:
+            added, logs = self.pooled_reg(ctx_embed, tgt_embed, training=encoder.training and torch.is_grad_enabled())
+            loss_dict = {**loss_dict, "loss": loss_dict["loss"] + added, **logs}
 
         return pred, loss_dict
 

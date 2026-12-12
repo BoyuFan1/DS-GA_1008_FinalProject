@@ -53,3 +53,117 @@ def svreg_loss_3d(
         losses["svreg_loss_x"].append(svreg_x)
         losses["svreg_loss_y"].append(svreg_y)
     return {k: torch.stack(v).mean() for k, v in losses.items()}
+
+
+# ---- pooled_vc: between-sample variance/covariance on pooled vectors, with a FIFO queue (docs/criterion_v0_spec.md)
+
+POOLED_REG_DEFAULTS = {"enabled": False, "coeff": 1.0, "var_coeff": 1.0, "cov_coeff": 1.0, "gamma": 1.0,
+                       "queue_size": 2048, "rescale": True, "use_cov": True}
+
+
+def pool_tokens(feats: torch.Tensor) -> torch.Tensor:
+    """feats: (B, C, *spatial) -> (B, C), the mean over every non-batch, non-channel axis.
+
+    The same reduction as scripts/export_npz.py's pool(feats, "avg"), i.e. the vector score.py probes.
+    """
+    return feats.flatten(2).mean(dim=2)
+
+
+def pooled_vc_terms(a: torch.Tensor, gamma: float, eps: float = 1e-4) -> dict[str, torch.Tensor]:
+    """a: (N, d) pooled vectors -> scalar terms, in fp32 with autocast off, a centered with its own mean.
+
+    var_term = mean_c relu(gamma - sqrt(var_c + eps)), cov_term = sum of squared off-diagonal cov entries / d.
+    Conventions as model.vicreg_loss: biased variance, covariance divided by max(1, N - 1).
+    std_mean: mean per-dimension std (diagnostic).
+    """
+    with torch.autocast(device_type=a.device.type, enabled=False):
+        a = a.float()
+        n, d = a.shape
+        a = a - a.mean(dim=0)
+        std = torch.sqrt(a.var(dim=0, unbiased=False) + eps)              # (d,)
+        cov = (a.T @ a) / max(1, n - 1)                                     # (d, d)
+        off_diag = cov - torch.diag(torch.diagonal(cov))
+        return {"var_term": F.relu(gamma - std).mean(), "cov_term": off_diag.pow(2).sum() / d,
+                "std_mean": std.mean()}
+
+
+class PooledQueue:
+    """FIFO of detached pooled vectors: rows (K_filled, d), oldest first, K_filled <= size."""
+
+    def __init__(self, size: int):
+        self.size = int(size)
+        self.rows: torch.Tensor | None = None
+
+    def get(self, like: torch.Tensor) -> torch.Tensor:
+        """Stored rows (K_filled, d) on like's device; (0, d) when empty or size is 0."""
+        if self.rows is None:
+            return like.new_zeros((0, like.shape[1]), dtype=torch.float32)
+        self.rows = self.rows.to(like.device)
+        return self.rows
+
+    def push(self, rows: torch.Tensor) -> None:
+        """rows: (n, d) -> appended after detaching, keeping only the newest `size` rows."""
+        if self.size <= 0:
+            return
+        rows = rows.detach().float()
+        stored = rows if self.rows is None else torch.cat([self.rows.to(rows.device), rows])
+        self.rows = stored[-self.size:]
+
+    def state_dict(self) -> dict:
+        return {"size": self.size, "rows": None if self.rows is None else self.rows.cpu()}
+
+    def load_state_dict(self, state: dict | None) -> None:
+        if state is None:
+            return
+        if state["size"] != self.size:
+            raise ValueError(f"queue size {state['size']} in the checkpoint, {self.size} in the config")
+        self.rows = state["rows"]
+
+
+class PooledVC:
+    """R(Z) on the pooled encoder outputs of context and target, across samples (docs/criterion_v0_spec.md).
+
+    Training: A = cat([p, queue]) with p = cat([pool(ctx), pool(tgt)]): (2B, d) carrying gradient and the queue
+    (K_filled, d) detached; R = var_coeff * var_term + cov_coeff * cov_term (cov only if use_cov), times
+    N / (2B) when rescale (only the 2B current rows carry gradient); then p is enqueued. Validation and
+    no_grad: the queue is neither read nor written, A = p.
+    """
+
+    def __init__(self, cfg: dict):
+        unknown = set(cfg) - set(POOLED_REG_DEFAULTS)
+        if unknown:
+            raise ValueError(f"unknown pooled_reg keys: {sorted(unknown)}")
+        self.cfg = {**POOLED_REG_DEFAULTS, **cfg}
+        self.queue = PooledQueue(self.cfg["queue_size"])
+
+    @classmethod
+    def from_cfg(cls, cfg) -> "PooledVC | None":
+        """train.pooled_reg (a mapping or None) -> a PooledVC, or None when absent or not enabled."""
+        cfg = dict(cfg or {})
+        return cls(cfg) if cfg.get("enabled", False) else None
+
+    def __call__(self, ctx_embed: torch.Tensor, tgt_embed: torch.Tensor,
+                 training: bool) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        """ctx_embed, tgt_embed: (B, C, *spatial) encoder outputs -> (coeff * R_scaled, logged terms)."""
+        p = torch.cat([pool_tokens(ctx_embed.float()), pool_tokens(tgt_embed.float())])   # (2B, C)
+        a = torch.cat([p, self.queue.get(p)]) if training else p                            # (N, C)
+        terms = pooled_vc_terms(a, self.cfg["gamma"])
+        r = self.cfg["var_coeff"] * terms["var_term"]
+        if self.cfg["use_cov"]:
+            r = r + self.cfg["cov_coeff"] * terms["cov_term"]
+        if self.cfg["rescale"]:
+            r = r * (a.shape[0] / p.shape[0])
+        added = self.cfg["coeff"] * r
+        if training:
+            self.queue.push(p)
+        fill = self.queue.rows.shape[0] if self.queue.rows is not None else 0
+        logs = {"pooled_var_term": terms["var_term"].detach(), "pooled_cov_term": terms["cov_term"].detach(),
+                "pooled_std_mean": terms["std_mean"].detach(), "pooled_reg": added.detach(),
+                "queue_fill": torch.tensor(float(fill), device=p.device)}
+        return added, logs
+
+    def state_dict(self) -> dict:
+        return {"queue": self.queue.state_dict()}
+
+    def load_state_dict(self, state: dict | None) -> None:
+        self.queue.load_state_dict(None if state is None else state["queue"])
