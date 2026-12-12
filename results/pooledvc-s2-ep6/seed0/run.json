@@ -1,0 +1,12 @@
+{
+  "run": "pooledvc-s2-ep6",
+  "seed": 0,
+  "epochs": 6,
+  "num_frames": 4,
+  "export_commit": "98b1e62+dirty",
+  "results_commit": "98b1e62",
+  "date": "2026-12-11T22:54:50",
+  "val_loss": 44.21143341064453,
+  "hours": 1.1382031820880043,
+  "peak_gb": 7.353322505950928
+}
