@@ -140,7 +140,7 @@ def plot_epoch_curves(means: dict[str, Curve], probes: dict[str, dict[str, Curve
     """
     styles = run_styles(list(dict.fromkeys([*means, *probes])))
     with plt.rc_context(STYLE):
-        fig, (left, right) = plt.subplots(1, 2, figsize=(2 * COLUMN_WIDTH, FIGURE_HEIGHT))
+        fig, (left, right) = plt.subplots(1, 2, figsize=(2 * COLUMN_WIDTH, FIGURE_HEIGHT + 0.6))
         for name, (x, y) in means.items():
             left.plot(x, y, marker="o", markersize=2.5, label=name, **styles[name])
         left.set_title("Val mean of linear and kNN MSE", loc="left")
@@ -150,10 +150,12 @@ def plot_epoch_curves(means: dict[str, Curve], probes: dict[str, dict[str, Curve
                 right.plot(x, y, marker="o", markersize=2.5, color=styles[name]["color"], linestyle=dash,
                            label=f"{name} {'kNN' if probe == 'knn' else probe}")
         right.set_title("Val MSE per probe", loc="left")
+        epochs = sorted({e for x, _ in means.values() for e in x})
         for ax in (left, right):
+            ax.set_xticks(epochs)
             ax.set_xlabel("epoch")
             ax.set_ylabel("val MSE (lower is better)")
-            ax.legend(loc="best")
+            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.28), ncol=3)
         fig.tight_layout()
     paths = save(fig, out)
     plt.close(fig)
