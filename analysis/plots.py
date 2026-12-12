@@ -371,6 +371,21 @@ SLIDE_STYLE = {**STYLE, "font.size": 12, "axes.titlesize": 12, "axes.labelsize":
 SLIDE_SIZE = (6.4, 4.2)   # inches
 
 
+def label_above(name: str, epoch: int, value: float, means: dict[str, Curve],
+                best: dict[str, tuple[int, float]]) -> bool:
+    """Whether a best-epoch star's value label goes above it (default: below).
+
+    Of several stars at one epoch only the lowest keeps its label below; a lone star's label goes to the
+    side with more room to the other runs' curves at that epoch.
+    """
+    if any(e == epoch and v < value for other, (e, v) in best.items() if other != name):
+        return True
+    others = [float(np.interp(epoch, x, y)) for other, (x, y) in means.items() if other != name and x[0] <= epoch <= x[-1]]
+    room_below = min((value - v for v in others if v <= value), default=np.inf)
+    room_above = min((v - value for v in others if v > value), default=np.inf)
+    return room_above > room_below
+
+
 def draw_mean_curves(ax: plt.Axes, means: dict[str, Curve], styles: dict[str, dict], labels: dict[str, str],
                      best: dict[str, tuple[int, float]], marker: float, star: float, note: float) -> None:
     """One line per run of its val mean over epochs; a star at each run's best epoch, annotated (3 decimals)."""
@@ -379,12 +394,15 @@ def draw_mean_curves(ax: plt.Axes, means: dict[str, Curve], styles: dict[str, di
     for name, (epoch, value) in best.items():
         ax.plot([epoch], [value], marker="*", markersize=star, color=styles[name]["color"],
                 markeredgecolor="white", markeredgewidth=0.5, linestyle="none", zorder=4)
-        ax.annotate(f"{value:.3f}", (epoch, value), textcoords="offset points", xytext=(0, -1.7 * note),
-                    ha="center", fontsize=note, color=TEXT_COLOR, zorder=5)
+        above = label_above(name, epoch, value, means, best)
+        ax.annotate(f"{value:.3f}", (epoch, value), textcoords="offset points",
+                    xytext=(0, 0.55 * star if above else -1.7 * note), va="bottom" if above else "baseline",
+                    ha="center", fontsize=note, color=TEXT_COLOR, zorder=2.4,  # below the spines (2.5)
+                    bbox={"boxstyle": "square,pad=0.1", "facecolor": "white", "edgecolor": "none", "alpha": 0.85})
     ax.set_xticks(sorted({e for x, _ in means.values() for e in x}))
     ax.set_xlabel("epoch")
     ax.set_ylabel("val MSE (lower is better)")
-    ax.margins(y=0.15)
+    ax.margins(y=0.2)
 
 
 def plot_epoch_curve_slides(means: dict[str, Curve], out: str | Path, labels: dict[str, str] | None = None,

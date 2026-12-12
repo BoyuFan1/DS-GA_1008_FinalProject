@@ -5,7 +5,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 
-from analysis.plots import plot_epoch_curve_slides, plot_epoch_curves  # noqa: E402
+from analysis.plots import label_above, plot_epoch_curve_slides, plot_epoch_curves  # noqa: E402
 import torch  # noqa: E402
 
 from epoch_curve import available, best, checkpoint, render  # noqa: E402
@@ -53,3 +53,12 @@ def test_epoch_curve_figure(tmp_path) -> None:
     assert [p.suffix for p in paths] == [".png", ".pdf"] and all(p.stat().st_size > 0 for p in paths)
     slides = plot_epoch_curve_slides({"pooledvc-s4": curve}, tmp_path / "slides", best={"pooledvc-s4": (4, 0.3)})
     assert all(p.stat().st_size > 0 for p in slides)
+
+
+def test_star_labels_avoid_each_other_and_the_nearest_curve() -> None:
+    means = {"a": ([2, 8], [0.30, 0.27]), "b": ([2, 8], [0.35, 0.29]), "c": ([2, 8], [0.40, 0.39]),
+             "d": ([2, 8], [0.20, 0.35])}
+    best = {"a": (8, 0.27), "b": (8, 0.29), "c": (8, 0.39)}
+    assert not label_above("a", 8, 0.27, means, best)  # lowest of two stars at epoch 8
+    assert label_above("b", 8, 0.29, means, best)       # the other one goes above
+    assert label_above("c", 8, 0.39, means, best)       # curve d is right below, nothing above
