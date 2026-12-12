@@ -99,6 +99,46 @@ def test_terms_match_their_definition() -> None:
     torch.testing.assert_close(terms["cov_term"], ((cov ** 2).sum() - (cov.diag() ** 2).sum()).float() / 8)
 
 
+def test_corr_mode_penalizes_correlations_whatever_the_scale() -> None:
+    a = torch.randn(64, 8, dtype=torch.float64)
+    a[:, 1] += a[:, 0]                                          # one correlated pair
+    c = a - a.mean(0)
+    std = torch.sqrt(c.var(0, unbiased=False) + 1e-4)
+    z = c / std
+    corr = z.T @ z / 63
+
+    terms = pooled_vc_terms(a, gamma=1.0, cov_mode="corr")
+    scaled = {mode: pooled_vc_terms(a * 10, gamma=1.0, cov_mode=mode)["cov_term"] for mode in ("cov", "corr")}
+
+    torch.testing.assert_close(terms["cov_term"], ((corr ** 2).sum() - (corr.diag() ** 2).sum()).float() / 8)
+    torch.testing.assert_close(terms["var_term"], pooled_vc_terms(a, gamma=1.0)["var_term"])
+    torch.testing.assert_close(scaled["corr"], terms["cov_term"], rtol=1e-3, atol=0)   # up to eps in the std
+    torch.testing.assert_close(scaled["cov"], pooled_vc_terms(a, gamma=1.0)["cov_term"] * 1e4, rtol=1e-3, atol=0)
+
+
+def test_corr_mode_divides_by_a_detached_std() -> None:
+    a = torch.randn(32, 6, dtype=torch.float64, requires_grad=True)
+    c = a - a.mean(0)
+    std = torch.sqrt(c.var(0, unbiased=False) + 1e-4).detach()
+    z = c / std
+    cov = z.T @ z / 31
+    expected = torch.autograd.grad(((cov ** 2).sum() - (cov.diag() ** 2).sum()) / 6, a)[0]
+
+    got = torch.autograd.grad(pooled_vc_terms(a, gamma=1.0, cov_mode="corr")["cov_term"], a)[0]
+
+    torch.testing.assert_close(got, expected, rtol=1e-4, atol=1e-6)   # computed in fp32
+
+
+def test_cov_mode_default_and_validation() -> None:
+    a = torch.randn(4, 8, 2, 2), torch.randn(4, 8, 2, 2)
+    default, explicit = make_reg(), make_reg(cov_mode="cov")
+
+    torch.testing.assert_close(default(*a, training=False)[0], explicit(*a, training=False)[0])
+    assert default.cfg["cov_mode"] == "cov"
+    with pytest.raises(ValueError):
+        make_reg(cov_mode="correlation")
+
+
 def test_rescale_and_use_cov() -> None:
     torch.manual_seed(0)
     feats = [torch.randn(4, 8, 2, 2) for _ in range(4)]

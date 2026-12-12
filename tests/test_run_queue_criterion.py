@@ -5,7 +5,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 
-from run_queue_criterion import bad_number, done, ranked_variants, render  # noqa: E402
+from run_queue_criterion import bad_number, done, pooled_cov_label, ranked_variants, render  # noqa: E402
 
 
 def row(name: str, stage: str, mean: float, status: str = "ok", epochs: int = 6, variant: str | None = None) -> dict:
@@ -26,6 +26,12 @@ def test_ranking_uses_finished_stage_one_runs_by_mean() -> None:
 
     assert ranked_variants(state) == ["s2", "s4", "s1"]
     assert done(state, "pooledvc-s2-ep6")["mean"] == 0.25 and done(state, "pooledvc-s3-ep6") is None
+
+
+def test_pooled_cov_label() -> None:
+    assert pooled_cov_label({"use_cov": True, "cov_coeff": 1.0}) == "cov x 1"
+    assert pooled_cov_label({"use_cov": True, "cov_coeff": 25.0, "cov_mode": "corr"}) == "corr x 25"
+    assert pooled_cov_label({"use_cov": False, "cov_coeff": 1.0}) == "off"
 
 
 def test_render_sorts_and_lists_failures() -> None:

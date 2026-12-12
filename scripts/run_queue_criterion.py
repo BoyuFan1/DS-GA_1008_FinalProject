@@ -1,15 +1,17 @@
 """Overnight screening queue for criterion v0 (pooled_vc), docs/criterion_v0_spec.md. Val only; never --test.
 
-Usage: python scripts/run_queue_criterion.py [--stages refs 1 2 3] [--seed 0]
+Usage: python scripts/run_queue_criterion.py [--stages refs 1 2] [--seed 0]
 Env: THE_WELL_DATA_DIR, JEPA_CKPT_DIR (absolute; holds the baseline runs and gets the new ones),
 WANDB_ENTITY / WANDB_PROJECT for online logging.
 
 Stages (each run: train -> export (eval, no noise) -> score.py on val -> diagnostics -> results/<name>/seed<k>/):
   refs  the baselines' ConvEncoder_5.pth (after 6 of their 15 epochs; vicreg, sigreg, svreg, noreg): no training
-  1     pooledvc-s1..s4 at the configs' coeff c, 6 epochs of the 15-epoch schedule (train.stop_after_epochs=6)
+  1     pooledvc-s1..s7 at their configs' coeff, 6 epochs of the 15-epoch schedule (train.stop_after_epochs=6)
   2     resume the stage-1 top-1, then top-2, from epoch 6 to 15 (same run directory, same schedule)
-  3     the stage-1 top-1 at coeff 0.3c, 3c, 10c, 6 epochs
 Ranking rule: mean of val linear MSE and val kNN MSE (lower is better), among stage-1 runs that finished.
+Variants (configs/pooledvc-<v>.yaml): s1 add, s2 replace, s3 add-varonly, s4 add-noqueue (the spec); s5 = S1 with
+cov_mode corr, s6 = S1 with pooled cov_coeff 25, s7 = S1 with coeff 13.5, added after S1's result in place of
+the spec's coeff sweep of the top-1 (results/criterion_screen.md, Decisions).
 
 After every run (finished or failed) its row goes to results/criterion_screen.json and
 results/criterion_screen.md, which are committed with results/<name>/seed<k>/ and pushed
@@ -38,10 +40,9 @@ from physics_jepa.utils.hydra import compose
 from run_pipeline import (EMBEDDINGS, QUEUE_CODE, REPO, diagnostics, finished, git, push_results, run, run_dir_of,
                           run_facts, score_val, write_run_files)
 
-VARIANTS = ("s1", "s2", "s3", "s4")
+VARIANTS = ("s1", "s2", "s3", "s4", "s5", "s6", "s7")
 REFERENCES = ("vicreg", "sigreg", "svreg", "noreg")
 SCREEN_EPOCHS = 6
-SWEEP = (0.3, 3, 10)        # multiples of the configs' coeff c, in this order
 PROMOTE = 2                 # stage 2 resumes the top-1, then the top-2
 TRAIN_ATTEMPTS = 3
 STALL_MINUTES = 45          # no new metrics.jsonl line for this long: kill and retry from last.pt
@@ -136,6 +137,8 @@ def train(config: Path, overrides: list[str], run_dir: Path, until_epoch: int) -
         log(f"attempt {attempt}: {outcome}")
         if outcome.startswith("nan"):
             return outcome, mode
+        if finished(run_dir, until_epoch):
+            return "ok", mode
         mode = "offline"  # a failed attempt may be W&B's: never depend on it again for this run
     return ("ok", mode) if finished(run_dir, until_epoch) else (f"failed after {TRAIN_ATTEMPTS} attempts", mode)
 
@@ -171,12 +174,19 @@ def fmt(value: object, spec: str) -> str:
     return "-" if value is None else format(value, spec)
 
 
+def pooled_cov_label(pooled_reg) -> str:
+    """train.pooled_reg -> how its cov term is set: "off", or "<cov_mode> x <cov_coeff>" (e.g. "cov x 1")."""
+    if not pooled_reg.get("use_cov", True):
+        return "off"
+    return f"{pooled_reg.get('cov_mode', 'cov')} x {pooled_reg.get('cov_coeff', 1.0):g}"
+
+
 def table(rows: list[dict]) -> list[str]:
-    head = ("| run | stage | epochs | coeff | linear α | linear ζ | linear | kNN α | kNN ζ | kNN | mean | RankMe pooled "
+    head = ("| run | stage | epochs | coeff | pooled cov | linear α | linear ζ | linear | kNN α | kNN ζ | kNN | mean | RankMe pooled "
             "| RankMe tokens | between share | val loss | GPU h | W&B | commit |")
     lines = [head, "|" + "---|" * (head.count("|") - 1)]
     for r in rows:
-        lines.append(f"| {r['name']} | {r['stage']} | {r['epochs']} | {fmt(r.get('coeff'), 'g')} "
+        lines.append(f"| {r['name']} | {r['stage']} | {r['epochs']} | {fmt(r.get('coeff'), 'g')} | {r.get('pooled_cov', '-')} "
                      f"| {fmt(r.get('linear_alpha'), '.4f')} | {fmt(r.get('linear_zeta'), '.4f')} | {fmt(r.get('linear'), '.4f')} "
                      f"| {fmt(r.get('knn_alpha'), '.4f')} | {fmt(r.get('knn_zeta'), '.4f')} | {fmt(r.get('knn'), '.4f')} "
                      f"| **{fmt(r.get('mean'), '.4f')}** | {fmt(r.get('rankme_pooled'), '.2f')} "
@@ -196,7 +206,8 @@ def render(state: dict) -> str:
            "val (score.py without --test): MSE of the linear and kNN probes on z-scored alpha and zeta; **mean** =",
            "(linear + kNN) / 2, the ranking rule. 6-epoch rows: 6 epochs of the 15-epoch cosine schedule; the baseline",
            "references (`<baseline>-ep6`) are the baselines' own ConvEncoder_5.pth, not retrained. between share =",
-           "pooled variance / token variance (`analysis.collapse.between_share`). W&B: logging mode of the run",
+           "pooled variance / token variance (`analysis.collapse.between_share`). pooled cov: cov_mode x pooled",
+           "cov_coeff (off: use_cov false). W&B: logging mode of the run",
            "(offline runs are synced later). commit: last commit of the code the queue runs (+dirty: uncommitted changes to it).", "",
            "## 6-epoch runs, sorted by mean", "", *table(short), "",
            "## Full runs (15 epochs), sorted by mean", "", *(table(full) if full else ["(none yet)"]), "",
@@ -262,25 +273,21 @@ def stage_refs(state: dict, seed: int, ckpt_dir: Path) -> None:
         record(state, row)
 
 
-def screen_run(state: dict, seed: int, stage: str, variant: str, coeff: float | None, until_epoch: int) -> dict | None:
+def screen_run(state: dict, seed: int, stage: str, variant: str, until_epoch: int) -> dict | None:
     """Train one pooled_vc run (or resume it) to until_epoch and evaluate it -> its row, or None if it failed.
 
-    coeff None: the config's coeff and run name; else run name pooledvc-<variant>-c<coeff>.
     6-epoch evaluations are named <run_name>-ep6; full ones <run_name>.
     """
     config = CONFIGS / f"pooledvc-{variant}.yaml"
     base = compose(str(config), [f"seed={seed}"])
-    run_name = base.train.run_name if coeff is None else f"pooledvc-{variant}-c{coeff:g}"
-    name = f"{run_name}-ep{SCREEN_EPOCHS}" if until_epoch == SCREEN_EPOCHS else run_name
+    name = f"{base.train.run_name}-ep{SCREEN_EPOCHS}" if until_epoch == SCREEN_EPOCHS else base.train.run_name
     if row := done(state, name):
         return row
     overrides = [f"seed={seed}", f"train.stop_after_epochs={until_epoch if until_epoch < base.train.num_epochs else 'null'}"]
-    if coeff is not None:
-        overrides += [f"train.pooled_reg.coeff={coeff:g}", f"train.run_name={run_name}"]
     cfg = compose(str(config), overrides)
     run_dir = run_dir_of(cfg)
     row = {"name": name, "seed": seed, "stage": stage, "epochs": until_epoch, "coeff": cfg.train.pooled_reg.coeff,
-           "variant": variant}
+           "pooled_cov": pooled_cov_label(cfg.train.pooled_reg), "variant": variant}
     log(f"stage {stage}: {name} ({run_dir.name}, to epoch {until_epoch})")
     status, row["wandb"] = train(config, overrides, run_dir, until_epoch)
     if status == "ok":
@@ -296,15 +303,14 @@ def screen_run(state: dict, seed: int, stage: str, variant: str, coeff: float | 
     return row if status == "ok" else None
 
 
-def guarded(state: dict, seed: int, stage: str, variant: str, coeff: float | None, until_epoch: int) -> None:
+def guarded(state: dict, seed: int, stage: str, variant: str, until_epoch: int) -> None:
     """screen_run; anything unexpected is logged and recorded as a failed run, and the queue goes on."""
     try:
-        screen_run(state, seed, stage, variant, coeff, until_epoch)
+        screen_run(state, seed, stage, variant, until_epoch)
     except Exception as e:  # noqa: BLE001
-        log(f"stage {stage} pooledvc-{variant} coeff {coeff}: unexpected error {e!r}")
-        record(state, {"name": f"pooledvc-{variant}" + ("" if coeff is None else f"-c{coeff:g}"), "seed": seed,
-                       "stage": stage, "epochs": until_epoch, "coeff": coeff, "variant": variant,
-                       "status": f"queue error: {e!r}", "commit": code_commit()})
+        log(f"stage {stage} pooledvc-{variant}: unexpected error {e!r}")
+        record(state, {"name": f"pooledvc-{variant}", "seed": seed, "stage": stage, "epochs": until_epoch,
+                       "coeff": None, "variant": variant, "status": f"queue error: {e!r}", "commit": code_commit()})
 
 
 def ranked_variants(state: dict) -> list[str]:
@@ -315,7 +321,7 @@ def ranked_variants(state: dict) -> list[str]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--stages", nargs="+", default=["refs", "1", "2", "3"], choices=["refs", "1", "2", "3"])
+    ap.add_argument("--stages", nargs="+", default=["refs", "1", "2"], choices=["refs", "1", "2"])
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
     for var in ("THE_WELL_DATA_DIR", "JEPA_CKPT_DIR"):
@@ -331,7 +337,7 @@ def main() -> None:
         stage_refs(state, args.seed, ckpt_dir)
     if "1" in args.stages:
         for variant in VARIANTS:
-            guarded(state, args.seed, "1", variant, None, SCREEN_EPOCHS)
+            guarded(state, args.seed, "1", variant, SCREEN_EPOCHS)
     ranking = ranked_variants(state)
     num_epochs = compose(str(CONFIGS / "pooledvc-s1.yaml")).train.num_epochs
     if "2" in args.stages:
@@ -339,12 +345,7 @@ def main() -> None:
         note(state, f"stage 2 promotes {', '.join('pooledvc-' + v for v in promoted) or 'nothing'} "
                     f"(stage-1 ranking by mean: {', '.join(ranking) or 'none finished'})")
         for variant in promoted:
-            guarded(state, args.seed, "2", variant, None, num_epochs)
-    if "3" in args.stages and ranking:
-        top, c = ranking[0], compose(str(CONFIGS / f"pooledvc-{ranking[0]}.yaml")).train.pooled_reg.coeff
-        note(state, f"stage 3 sweeps pooledvc-{top} at coeff {', '.join(f'{m * c:g}' for m in SWEEP)} (c = {c:g})")
-        for multiple in SWEEP:
-            guarded(state, args.seed, "3", top, round(multiple * c, 6), SCREEN_EPOCHS)
+            guarded(state, args.seed, "2", variant, num_epochs)
     log("queue done")
 
 

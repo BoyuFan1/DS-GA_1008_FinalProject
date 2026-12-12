@@ -66,3 +66,13 @@ def test_pooledvc_is_vicreg_plus_pooled_reg(variant: str) -> None:
     assert ours["train.pooled_reg.queue_size"] == (0 if variant == "s4" else 2048)
     if variant == "s2":
         assert ours["train.std_coeff"] == ours["train.cov_coeff"] == 0
+
+
+@pytest.mark.parametrize("variant, key, value", [("s5", "train.pooled_reg.cov_mode", "corr"),
+                                                  ("s6", "train.pooled_reg.cov_coeff", 25),
+                                                  ("s7", "train.pooled_reg.coeff", 13.5)])
+def test_pooledvc_s5_to_s7_change_one_setting_of_s1(variant: str, key: str, value: object) -> None:
+    s1, ours = flat("pooledvc-s1"), flat(f"pooledvc-{variant}")
+    assert ours.keys() - s1.keys() <= {key} and s1.keys() <= ours.keys()
+    assert {k for k in ours if s1.get(k) != ours[k]} == {"train.run_name", key}
+    assert ours[key] == value and ours["train.run_name"] == f"pooledvc-{variant}"

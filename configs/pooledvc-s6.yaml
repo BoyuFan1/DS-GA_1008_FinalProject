@@ -1,0 +1,78 @@
+# Criterion v0 (pooled_vc), variant S6 add-cov25: S1 with pooled cov_coeff 25 (S1: 1).
+# configs/vicreg.yaml plus train.pooled_reg; the lines that differ are checked by tests/test_configs.py.
+# coeff 45: gradient-norm calibration at STOP 2 (results/calibration/), same for every variant.
+#   python -m physics_jepa.train_jepa configs/pooledvc-s6.yaml [key=value ...]
+# Paths come from env vars: THE_WELL_DATA_DIR (data), JEPA_CKPT_DIR (checkpoints, default ./checkpoints).
+defaults:
+  - dataset: active_matter
+  - model: conv_small
+  - ft: linear
+
+seed: 0
+
+dataset:
+  num_frames: 4
+  normalize: true           # standardize each channel with train-split stats (physics_jepa/channel_stats/), before the noise
+
+model:
+  objective: "jepa"
+  dims: [16, 32, 64, 128, 128]
+  num_res_blocks: [3, 3, 3, 9, 3]
+  loss: "vicreg"            # anti-collapse: "vicreg" (std/cov terms) or "gaussian_matching" (SIGReg)
+
+train:
+  num_epochs: 15            # team budget (course yaml: 30); the cosine schedule spans these 15 epochs
+  batch_size: 8
+  target_global_batch_size: 256
+  report_every: 100
+  save_every: 2
+  include_labels: false
+  sim_coeff: 2
+  std_coeff: 40             # anti-collapse (VICReg variance)
+  cov_coeff: 2              # anti-collapse (VICReg covariance)
+  bcs_coeff: 0              # anti-collapse (SIGReg; read only when model.loss is gaussian_matching)
+  num_slices: 1024
+  predict_n_steps: false
+  lr_scheduler: "cosine"
+  lr_scheduler_warmup_epochs: 2
+  min_lr: 1e-6
+  lr: 1e-3
+  weight_decay: 0.05
+  noise_std: 1.0
+  run_name: "pooledvc-s6"
+  distributed: false
+  # Added on top of the baseline (physics_jepa/train.py):
+  resume: true              # fixed run dir <JEPA_CKPT_DIR>/<name>-seed<seed>, continue from its last.pt
+  ckpt_every_updates: 10    # also write last.pt every 10 optimizer updates (spot instances)
+  amp: bf16                 # null = fp32; bf16 = autocast for encoder/predictor, loss in fp32 (results/smoke_test.md)
+  deterministic: false      # cudnn.deterministic
+  cudnn_benchmark: false    # on was within run-to-run noise (+1% and +4% in two 300-step tests)
+  val_every: 2              # val loss every 2nd epoch and after the last (baseline: every epoch)
+  fix_warmup: true          # false = baseline bug: warmup epochs ignored for map-style datasets
+  fix_grad_accum: true      # false = baseline: optimizer step at micro-batch 0, remainder leaks across epochs
+  bcs_resample: true        # false = baseline bug: the same SIGReg slices at every step
+  stop_after_epochs: null   # screening: stop after this many epochs of the num_epochs schedule (resumable)
+  pooled_reg:               # our criterion, physics_jepa/criteria.py PooledVC (docs/criterion_v0_spec.md)
+    enabled: true
+    coeff: 45
+    var_coeff: 1.0
+    cov_coeff: 25.0         # S1: 1.0
+    gamma: 1.0
+    queue_size: 2048
+    rescale: true
+    use_cov: true
+
+ft:
+  task: "regression"
+  use_attentive_pooling: false
+  lr_scheduler: "cosine"
+  lr_scheduler_warmup_epochs: 2
+  min_lr: 0
+  lr: 1e-3
+  weight_decay: 0.01
+  noise_std: 0.0
+  run_name: "activematter-jepa-FT"
+  distributed: false
+
+out_path: "${oc.env:JEPA_CKPT_DIR,./checkpoints}"
+cache_path: "${oc.env:JEPA_CACHE_DIR,./dataset_cache}"

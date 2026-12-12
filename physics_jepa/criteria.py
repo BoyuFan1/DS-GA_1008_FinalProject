@@ -58,7 +58,8 @@ def svreg_loss_3d(
 # ---- pooled_vc: between-sample variance/covariance on pooled vectors, with a FIFO queue (docs/criterion_v0_spec.md)
 
 POOLED_REG_DEFAULTS = {"enabled": False, "coeff": 1.0, "var_coeff": 1.0, "cov_coeff": 1.0, "gamma": 1.0,
-                       "queue_size": 2048, "rescale": True, "use_cov": True}
+                       "queue_size": 2048, "rescale": True, "use_cov": True, "cov_mode": "cov"}
+COV_MODES = ("cov", "corr")
 
 
 def pool_tokens(feats: torch.Tensor) -> torch.Tensor:
@@ -69,11 +70,15 @@ def pool_tokens(feats: torch.Tensor) -> torch.Tensor:
     return feats.flatten(2).mean(dim=2)
 
 
-def pooled_vc_terms(a: torch.Tensor, gamma: float, eps: float = 1e-4) -> dict[str, torch.Tensor]:
+def pooled_vc_terms(a: torch.Tensor, gamma: float, eps: float = 1e-4, cov_mode: str = "cov") -> dict[str, torch.Tensor]:
     """a: (N, d) pooled vectors -> scalar terms, in fp32 with autocast off, a centered with its own mean.
 
     var_term = mean_c relu(gamma - sqrt(var_c + eps)), cov_term = sum of squared off-diagonal cov entries / d.
     Conventions as model.vicreg_loss: biased variance, covariance divided by max(1, N - 1).
+    cov_mode "cov": covariance of the centered columns, so cov_term scales with std^4 and its gradient with
+    std^3 (small while the pooled std is small). "corr": the centered columns are first divided by their
+    detached std (clamp_min 1e-3), as zscore_for_cov in model.vicreg_loss, so cov_term penalizes correlations
+    whatever the scale; the gradient flows through the numerator only.
     std_mean: mean per-dimension std (diagnostic).
     Finite-sample floor: even for an isotropic N(0, I) embedding every off-diagonal sample covariance has
     variance ~1/(N - 1), so E[cov_term] ~ (d - 1) / (N - 1): 0.062 with a full queue (N = 2064, d = 128),
@@ -84,6 +89,8 @@ def pooled_vc_terms(a: torch.Tensor, gamma: float, eps: float = 1e-4) -> dict[st
         n, d = a.shape
         a = a - a.mean(dim=0)
         std = torch.sqrt(a.var(dim=0, unbiased=False) + eps)              # (d,)
+        if cov_mode == "corr":
+            a = a / std.detach().clamp_min(1e-3)
         cov = (a.T @ a) / max(1, n - 1)                                     # (d, d)
         off_diag = cov - torch.diag(torch.diagonal(cov))
         return {"var_term": F.relu(gamma - std).mean(), "cov_term": off_diag.pow(2).sum() / d,
@@ -127,7 +134,8 @@ class PooledVC:
     """R(Z) on the pooled encoder outputs of context and target, across samples (docs/criterion_v0_spec.md).
 
     Training: A = cat([p, queue]) with p = cat([pool(ctx), pool(tgt)]): (2B, d) carrying gradient and the queue
-    (K_filled, d) detached; R = var_coeff * var_term + cov_coeff * cov_term (cov only if use_cov), times
+    (K_filled, d) detached; R = var_coeff * var_term + cov_coeff * cov_term (cov only if use_cov; cov_mode
+    "cov" or "corr", see pooled_vc_terms), times
     N / (2B) when rescale (only the 2B current rows carry gradient); then p is enqueued. Validation and
     no_grad: the queue is neither read nor written, A = p.
     """
@@ -137,6 +145,8 @@ class PooledVC:
         if unknown:
             raise ValueError(f"unknown pooled_reg keys: {sorted(unknown)}")
         self.cfg = {**POOLED_REG_DEFAULTS, **cfg}
+        if self.cfg["cov_mode"] not in COV_MODES:
+            raise ValueError(f"pooled_reg.cov_mode must be one of {COV_MODES}, got {self.cfg['cov_mode']!r}")
         self.queue = PooledQueue(self.cfg["queue_size"])
 
     @classmethod
@@ -153,7 +163,7 @@ class PooledVC:
         """
         p = torch.cat([pool_tokens(ctx_embed.float()), pool_tokens(tgt_embed.float())])   # (2B, C)
         a = torch.cat([p, self.queue.get(p)]) if training else p                            # (N, C)
-        terms = pooled_vc_terms(a, self.cfg["gamma"])
+        terms = pooled_vc_terms(a, self.cfg["gamma"], cov_mode=self.cfg["cov_mode"])
         s = a.shape[0] / p.shape[0] if self.cfg["rescale"] else 1.0
         parts = {"var": self.cfg["var_coeff"] * terms["var_term"] * s,
                  "cov": self.cfg["cov_coeff"] * terms["cov_term"] * s if self.cfg["use_cov"] else p.new_zeros(())}
