@@ -1,0 +1,10 @@
+{
+  "run": "svreg-ep4",
+  "seed": 0,
+  "epochs": 4,
+  "num_frames": 4,
+  "export_commit": "cebc204+dirty",
+  "results_commit": "cebc204",
+  "date": "2026-12-12T14:49:42",
+  "checkpoint": "ConvEncoder_3.pth"
+}
