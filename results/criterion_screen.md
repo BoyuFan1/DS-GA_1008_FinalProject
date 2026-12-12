@@ -26,7 +26,9 @@ cov_coeff (off: use_cov false). W&B: logging mode of the run
 
 ## Full runs (15 epochs), sorted by mean
 
-(none yet)
+| run | stage | epochs | coeff | pooled cov | linear α | linear ζ | linear | kNN α | kNN ζ | kNN | mean | RankMe pooled | RankMe tokens | between share | val loss | GPU h | W&B | commit |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| pooledvc-s4 | 2 | 15 | 45 | cov x 1 | 0.1096 | 0.4865 | 0.2981 | 0.3433 | 0.4864 | 0.4149 | **0.3565** | 89.18 | 116.48 | 0.0653 | 42.4377 | 2.76 | online | 98b1e62 |
 
 ## Decisions
 

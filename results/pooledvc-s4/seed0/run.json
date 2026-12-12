@@ -1,0 +1,12 @@
+{
+  "run": "pooledvc-s4",
+  "seed": 0,
+  "epochs": 15,
+  "num_frames": 4,
+  "export_commit": "ace26c4+dirty",
+  "results_commit": "ace26c4",
+  "date": "2026-12-12T11:56:35",
+  "val_loss": 42.43766784667969,
+  "hours": 2.7633047984043757,
+  "peak_gb": 7.347740173339844
+}
