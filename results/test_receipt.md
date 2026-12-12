@@ -21,3 +21,17 @@ embeddings/pooledvc-s4-ep6-best-seed0.npz  4    0.1113    0.4552  0.2833     10 
 
 receipt pooledvc-s4-ep6-best-seed0.npz  file f430e55d8ea9  score.py dfd130feadab  F 4  d 128  linear 0.2833  kNN 0.3428
 ```
+
+## Submission file `3_People.npz` (2026-12-12 16:52)
+
+`embeddings/3_People.npz` is a byte copy of `embeddings/pooledvc-s4-ep6-best-seed0.npz` (same sha256
+`f430e55d8ea9...`), scored once more under the submission name so that the receipt line names it.
+Command: `python score.py --test embeddings/3_People.npz`
+
+```
+MSE on test
+file                      F  linear α  linear ζ  linear      λ   kNN α   kNN ζ     kNN   k
+embeddings/3_People.npz   4    0.1113    0.4552  0.2833     10  0.1372  0.5484  0.3428  10
+
+receipt 3_People.npz  file f430e55d8ea9  score.py dfd130feadab  F 4  d 128  linear 0.2833  kNN 0.3428
+```
