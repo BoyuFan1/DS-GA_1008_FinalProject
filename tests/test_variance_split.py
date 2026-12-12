@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from analysis.collapse import between_share, per_dim_std, variance_split
-from analysis.plots import plot_variance_split
+from analysis.plots import plot_variance_split, plot_variance_split_slides
 
 
 def test_variance_split_is_the_law_of_total_variance() -> None:
@@ -27,4 +27,12 @@ def test_variance_split_figure(tmp_path) -> None:
     best = {"vicreg": (120.0, 1.0), "pooledvc-s4": (105.0, 10.0), "noreg": (1e-3, 1e-5)}
     out = plot_variance_split(paths, tmp_path / "split", labels={"pooledvc-s4": "Ours"}, best=best,
                               reference=(40.0, 0.8), zoom=["vicreg", "pooledvc-s4"])
+    assert [p.suffix for p in out] == [".png", ".pdf"] and all(p.stat().st_size > 0 for p in out)
+
+
+def test_variance_split_slides(tmp_path) -> None:
+    paths = {"vicreg": ([130.0, 105.0, 131.0], [3.4, 1.6, 0.69]), "pooledvc-s4": ([131.0, 105.0], [21.0, 10.6])}
+    best = {"vicreg": (131.0, 0.69), "pooledvc-s4": (105.0, 10.6)}
+    out = plot_variance_split_slides(paths, tmp_path / "split_slides", labels={"pooledvc-s4": "Ours"}, best=best,
+                                     reference=(41.7, 0.76))
     assert [p.suffix for p in out] == [".png", ".pdf"] and all(p.stat().st_size > 0 for p in out)

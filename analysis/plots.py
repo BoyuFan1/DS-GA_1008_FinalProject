@@ -502,8 +502,9 @@ def min_distance(points: np.ndarray, probes: list[tuple[float, float]]) -> float
 def draw_variance_split(ax: plt.Axes, paths: dict[str, tuple[np.ndarray, np.ndarray]], styles: dict[str, dict],
                         labels: dict[str, str], best: dict[str, tuple[float, float]],
                         reference: tuple[float, float] | None, shares: tuple[float, ...],
-                        xlim: Limits, ylim: Limits) -> None:
-    """One panel of plot_variance_split on log-log axes with equal decades, limited to xlim, ylim (log10)."""
+                        xlim: Limits, ylim: Limits, scale: float = 1.0) -> None:
+    """One panel of plot_variance_split on log-log axes with equal decades, limited to xlim, ylim (log10);
+    scale multiplies the marker sizes."""
     ax.set_xscale("log")
     ax.set_yscale("log")
     markers = [np.column_stack(wb) for wb in paths.values()] + [np.array([p]) for p in best.values()]
@@ -513,14 +514,14 @@ def draw_variance_split(ax: plt.Axes, paths: dict[str, tuple[np.ndarray, np.ndar
     draw_share_lines(ax, shares, xlim, ylim, logs[inside])
     for name, (w, b) in paths.items():
         style = styles[name]
-        ax.plot(w, b, marker="o", markersize=2.5, label=labels.get(name, display_name(name)), **style)
-        ax.plot(w[0], b[0], marker="o", markersize=4.5, markerfacecolor="white", markeredgecolor=style["color"],
+        ax.plot(w, b, marker="o", markersize=2.5 * scale, label=labels.get(name, display_name(name)), **style)
+        ax.plot(w[0], b[0], marker="o", markersize=4.5 * scale, markerfacecolor="white", markeredgecolor=style["color"],
                 markeredgewidth=0.8, linestyle="none", zorder=3)
         if name in best:
-            ax.plot(*best[name], marker="*", markersize=10, color=style["color"], markeredgecolor="white",
+            ax.plot(*best[name], marker="*", markersize=10 * scale, color=style["color"], markeredgecolor="white",
                     markeredgewidth=0.5, linestyle="none", zorder=4)
     if reference is not None:
-        ax.plot(*reference, marker="o", markersize=5, color=REFERENCE_COLOR, linestyle="none",
+        ax.plot(*reference, marker="o", markersize=5 * scale, color=REFERENCE_COLOR, linestyle="none",
                 label=display_name(REFERENCE), zorder=3)
     ax.set_xlim(10 ** xlim[0], 10 ** xlim[1])
     ax.set_ylim(10 ** ylim[0], 10 ** ylim[1])
@@ -576,6 +577,46 @@ def plot_variance_split(paths: dict[str, tuple[ArrayLike, ArrayLike]], out: str 
                     Line2D([], [], color=SECONDARY_TEXT_COLOR, linestyle=SHARE_DASH, linewidth=0.6,
                            label="constant between share")]
         top_legend(fig, handles, ncol=5 if zoom else 3)
+    paths_out = save(fig, out)
+    plt.close(fig)
+    return paths_out
+
+
+SLIDE_SHARES = (0.01, 0.1)
+SLIDE_MARKER_SCALE = 1.4
+
+
+def plot_variance_split_slides(paths: dict[str, tuple[ArrayLike, ArrayLike]], out: str | Path,
+                               labels: dict[str, str] | None = None,
+                               best: dict[str, tuple[float, float]] | None = None,
+                               reference: tuple[float, float] | None = None,
+                               shares: tuple[float, ...] = SLIDE_SHARES) -> list[Path]:
+    """Slide version of plot_variance_split: one panel around every plotted point (squared up so the share lines
+    stay at 45 degrees), slide fonts, legend on the right; same inputs, returns the saved paths."""
+    labels, best = labels or {}, best or {}
+    styles = run_styles(list(paths))
+    paths = {name: (np.asarray(w, dtype=float), np.asarray(b, dtype=float)) for name, (w, b) in paths.items()}
+    extra = [reference] if reference is not None else []
+    xlim = padded(np.concatenate([w for w, _ in paths.values()] + [np.array([p[0]]) for p in extra]), ZOOM_PAD)
+    ylim = padded(np.concatenate([b for _, b in paths.values()] + [np.array([p[1]]) for p in extra]), ZOOM_PAD)
+    grow = max(0.0, (ylim[1] - ylim[0]) - (xlim[1] - xlim[0])) / 2   # square: widen the narrower range
+    xlim = (xlim[0] - grow, xlim[1] + grow)
+    with plt.rc_context(SLIDE_STYLE):
+        fig, ax = plt.subplots(figsize=SLIDE_SIZE)
+        draw_variance_split(ax, paths, styles, labels, best, reference, shares, xlim, ylim, scale=SLIDE_MARKER_SCALE)
+        for text in ax.texts:
+            text.set_fontsize(10)
+        ax.set_title("Between-window vs within-window variance (val)", loc="left")
+        ax.set_xlabel("within-window variance")
+        ax.set_ylabel("between-window variance")
+        handles = ax.get_legend_handles_labels()[0]
+        handles += [Line2D([], [], marker="o", markersize=4.5 * SLIDE_MARKER_SCALE, markerfacecolor="white",
+                           markeredgecolor=TEXT_COLOR, linestyle="none", label="epoch 2"),
+                    Line2D([], [], marker="*", markersize=10 * SLIDE_MARKER_SCALE, color=TEXT_COLOR, linestyle="none", label="best epoch"),
+                    Line2D([], [], color=SECONDARY_TEXT_COLOR, linestyle=SHARE_DASH, linewidth=0.8,
+                           label="constant between share")]
+        ax.legend(handles=handles, loc="center left", bbox_to_anchor=(1.04, 0.5))
+        fig.tight_layout()
     paths_out = save(fig, out)
     plt.close(fig)
     return paths_out
