@@ -8,7 +8,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 from analysis.plots import label_above, plot_epoch_curve_slides, plot_epoch_curves  # noqa: E402
 import torch  # noqa: E402
 
-from epoch_curve import available, best, checkpoint, render  # noqa: E402
+from epoch_curve import REPO as SCRIPT_REPO, available, best, checkpoint, render, result_dirs, table_path  # noqa: E402
 
 
 def row(epoch: int, mean: float) -> dict:
@@ -62,3 +62,15 @@ def test_star_labels_avoid_each_other_and_the_nearest_curve() -> None:
     assert not label_above("a", 8, 0.27, means, best)  # lowest of two stars at epoch 8
     assert label_above("b", 8, 0.29, means, best)       # the other one goes above
     assert label_above("c", 8, 0.39, means, best)       # curve d is right below, nothing above
+
+
+def test_suffixed_runs_never_share_folders_with_local_seed0() -> None:
+    results = SCRIPT_REPO / "results"
+    assert result_dirs("vicreg", 15, 0) == [results / "vicreg-ep15" / "seed0", results / "vicreg" / "seed0"]
+    assert result_dirs("vicreg", 15, 0, "-hpc") == [results / "vicreg-ep15-hpc" / "seed0"]
+    assert result_dirs("vicreg", 8, 1, "-hpc") == [results / "vicreg-ep8-hpc" / "seed1"]
+    assert table_path(0, "") == results / "epoch_curve.md"
+    assert table_path(0, "-hpc") == results / "epoch_curve-hpc-seed0.md"
+    assert table_path(1, "") == results / "epoch_curve-seed1.md"
+    md = render({"a": [row(2, 0.4)]}, seed=0, suffix="-hpc")
+    assert md.startswith("# Per-epoch val probe curve (seed 0, runs hpc)") and "screening" not in md
