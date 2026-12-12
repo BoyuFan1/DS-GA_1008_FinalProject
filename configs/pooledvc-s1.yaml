@@ -1,6 +1,6 @@
 # Criterion v0 (pooled_vc), variant S1 add: token VICReg (std/cov 40/2) + pooled var + pooled cov, queue 2048.
 # configs/vicreg.yaml plus train.pooled_reg; the lines that differ are checked by tests/test_configs.py.
-# coeff 1.0 is the calibration value (STOP 2 sets the screening value).
+# coeff 45: gradient-norm calibration at STOP 2 (results/calibration/), same for every variant.
 #   python -m physics_jepa.train_jepa configs/pooledvc-s1.yaml [key=value ...]
 # Paths come from env vars: THE_WELL_DATA_DIR (data), JEPA_CKPT_DIR (checkpoints, default ./checkpoints).
 defaults:
@@ -51,9 +51,10 @@ train:
   fix_warmup: true          # false = baseline bug: warmup epochs ignored for map-style datasets
   fix_grad_accum: true      # false = baseline: optimizer step at micro-batch 0, remainder leaks across epochs
   bcs_resample: true        # false = baseline bug: the same SIGReg slices at every step
+  stop_after_epochs: null   # screening: stop after this many epochs of the num_epochs schedule (resumable)
   pooled_reg:               # our criterion, physics_jepa/criteria.py PooledVC (docs/criterion_v0_spec.md)
     enabled: true
-    coeff: 1.0
+    coeff: 45
     var_coeff: 1.0
     cov_coeff: 1.0
     gamma: 1.0

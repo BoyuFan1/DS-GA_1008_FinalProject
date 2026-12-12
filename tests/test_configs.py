@@ -57,9 +57,10 @@ def test_fixes_and_run_bookkeeping_are_on() -> None:
 def test_pooledvc_is_vicreg_plus_pooled_reg(variant: str) -> None:
     vicreg, ours = flat("vicreg"), flat(f"pooledvc-{variant}")
     pooled = {k for k in ours if k.startswith("train.pooled_reg.")}
-    assert ours.keys() - vicreg.keys() == pooled and vicreg.keys() <= ours.keys()
+    assert ours.keys() - vicreg.keys() == pooled | {"train.stop_after_epochs"} and vicreg.keys() <= ours.keys()
     expected = {"train.run_name"} | ({"train.std_coeff", "train.cov_coeff"} if variant == "s2" else set())
     assert {k for k in vicreg if vicreg[k] != ours[k]} == expected
+    assert ours["train.pooled_reg.coeff"] == 45 and ours["train.stop_after_epochs"] is None
     assert ours["train.pooled_reg.enabled"] is True and ours["train.run_name"] == f"pooledvc-{variant}"
     assert ours["train.pooled_reg.use_cov"] is (variant != "s3")
     assert ours["train.pooled_reg.queue_size"] == (0 if variant == "s4" else 2048)
