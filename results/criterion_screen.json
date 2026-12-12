@@ -139,6 +139,32 @@
       "commit": "16b502b",
       "ended": "2026-12-11T22:54",
       "pooled_cov": "cov x 1"
+    },
+    {
+      "name": "pooledvc-s3-ep6",
+      "seed": 0,
+      "stage": "1",
+      "epochs": 6,
+      "coeff": 45,
+      "pooled_cov": "off",
+      "variant": "s3",
+      "wandb": "online",
+      "linear_alpha": 0.2345,
+      "linear_zeta": 0.4925,
+      "linear": 0.3635,
+      "knn_alpha": 0.4253,
+      "knn_zeta": 0.6451,
+      "knn": 0.5352,
+      "mean": 0.44935,
+      "rankme_pooled": 3.0138524083486677,
+      "rankme_tokens": 5.486268979724419,
+      "between_share": 0.02661030328954581,
+      "val_loss": 85.43877410888672,
+      "hours": 1.0950669825077057,
+      "peak_gb": 7.353322505950928,
+      "status": "ok",
+      "commit": "98b1e62",
+      "ended": "2026-12-12T00:08"
     }
   ],
   "notes": [
