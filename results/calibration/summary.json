@@ -1,0 +1,76 @@
+{
+  "steps": 200,
+  "window": [
+    140,
+    200
+  ],
+  "weights": "seeded initialization, no update",
+  "runs": {
+    "pooledvc-s1": {
+      "config": "configs\\pooledvc-s1.yaml",
+      "window_mean": {
+        "pooled_var_term": 0.9508650459227015,
+        "pooled_cov_term": 0.00010344082120802161,
+        "pooled_std_mean": 0.049134958535432816,
+        "queue_fill": 2048.0,
+        "pred_value": 0.7471013469774215,
+        "pred_grad": 1.4132369326763465,
+        "token_std_value": 24.87235444491027,
+        "token_std_grad": 13.710044595061756,
+        "token_cov_value": 0.7533341226030569,
+        "token_cov_grad": 16.2647693039941,
+        "pooled_var_value": 122.66159095138799,
+        "pooled_var_grad": 0.30772238505668326,
+        "pooled_cov_value": 0.013343865906850237,
+        "pooled_cov_grad": 0.006074366363941036,
+        "n": 61
+      },
+      "minutes": 5.795456516742706,
+      "compute": {
+        "gpu_name": "NVIDIA GeForce RTX 4090",
+        "gpu_mem_gb": 24.0,
+        "torch_version": "2.11.0+cu128",
+        "cuda_version": "12.8",
+        "mixed_precision": "bf16",
+        "seed": 0,
+        "deterministic": false,
+        "cudnn_benchmark": false,
+        "slurm_job_id": null,
+        "git_commit": "61cc415b2e3c74d38a61553a56c931d422d9098b",
+        "git_dirty": false
+      },
+      "peak_mem_alloc_gb": 14.476456642150879
+    },
+    "pooledvc-s2": {
+      "config": "configs\\pooledvc-s2.yaml",
+      "window_mean": {
+        "pooled_var_term": 0.9508650459227015,
+        "pooled_cov_term": 0.00010344082120802161,
+        "pooled_std_mean": 0.049134958535432816,
+        "queue_fill": 2048.0,
+        "pred_value": 0.7471013469774215,
+        "pred_grad": 1.4132369326763465,
+        "pooled_var_value": 122.66159095138799,
+        "pooled_var_grad": 0.30772238505668326,
+        "pooled_cov_value": 0.013343865906850237,
+        "pooled_cov_grad": 0.006074366363941036,
+        "n": 61
+      },
+      "minutes": 3.693004099527995,
+      "compute": {
+        "gpu_name": "NVIDIA GeForce RTX 4090",
+        "gpu_mem_gb": 24.0,
+        "torch_version": "2.11.0+cu128",
+        "cuda_version": "12.8",
+        "mixed_precision": "bf16",
+        "seed": 0,
+        "deterministic": false,
+        "cudnn_benchmark": false,
+        "slurm_job_id": null,
+        "git_commit": "61cc415b2e3c74d38a61553a56c931d422d9098b",
+        "git_dirty": true
+      },
+      "peak_mem_alloc_gb": 14.476456642150879
+    }
+  }
+}
