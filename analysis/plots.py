@@ -1,12 +1,17 @@
-"""Collapse plots in one fixed style, several runs overlaid, sized for the ICML template.
+"""Collapse and probe plots in one fixed style, several runs per figure, sized for the ICML template.
 
-Each run is an embedding matrix Z: (N, d) keyed by its run name. Every figure is
-saved as PNG and PDF. Colors follow the run, not its position in the dict: the
-baselines always get the same color, other runs take the next free slots, and
-every line also has its own dash pattern so print and color-blind readers can
-tell runs apart. The random-init encoder is the gray dotted reference floor.
+A run is keyed by its run name; the plot_* functions take either an embedding
+matrix Z: (N, d) per run (plot_spectrum, plot_dim_std) or values computed from it
+(plot_spectra, plot_stds, plot_bars, plot_pca), e.g. the plot-ready files in
+results/. Every figure is saved as PNG and PDF. Colors follow the run, not its
+position in the dict: the baselines always get the same color, other runs take
+the next free slots, and every line also has its own dash pattern so print and
+color-blind readers can tell runs apart. The random-init encoder is the gray
+dotted reference floor. A run "<method>-ep<k>" (the encoder after k epochs) takes its
+method's color and is labelled "<Method> (ep k)".
 """
 
+import re
 from pathlib import Path
 
 import matplotlib
@@ -14,20 +19,51 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import ListedColormap, Normalize, to_rgba
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from matplotlib.ticker import FuncFormatter, LogLocator
 
 from analysis.collapse import ArrayLike, per_dim_std, singular_spectrum
 
 COLUMN_WIDTH = 3.25  # inches, one ICML column
+TEXT_WIDTH = 6.75  # inches, both ICML columns
 FIGURE_HEIGHT = 2.2
+BAR_PANEL_HEIGHT = 1.45  # inches per stacked bar panel
+PCA_HEIGHT = 1.55
+LEGEND_HEIGHT = 0.3  # inches above the axes for a two-row legend
+ROTATE_TICKS_ABOVE = 5  # bar charts with more runs than this slant their run names
 
-# Categorical slots (light surface), validated for adjacent-pair CVD separation.
-SLOTS = ("#257de0", "#f47230", "#00b894", "#6a4ce2", "#ee7fac", "#008a17")
-DASHES = ("-", "--", "-.", (0, (5, 1, 1, 1, 1, 1)), (0, (1, 1)), (0, (8, 2)))
-FIXED_SLOT = {"vicreg": 0, "sigreg": 1, "noreg": 2}
+# Categorical slots (light surface): the reference palette's eight hues, the first six in this order; the eight
+# pass the adjacent-pair CVD and normal-vision checks (dataviz validate_palette.js). Not every pair is far
+# apart, so each slot also has its own dash pattern, and bars carry their run's name.
+SLOTS = ("#257de0", "#f47230", "#00b894", "#6a4ce2", "#ee7fac", "#008a17", "#f2a600", "#ec4647")
+DASHES = ("-", "--", "-.", (0, (5, 1, 1, 1, 1, 1)), (0, (1, 1)), (0, (8, 2)), (0, (3, 1, 1, 1)), (0, (2, 2)))
+FIXED_SLOT = {"vicreg": 0, "sigreg": 1, "noreg": 2, "svreg": 3}
 REFERENCE = "random_init"
 REFERENCE_COLOR = "#8c8c8c"
 TEXT_COLOR = "#191919"
+SECONDARY_TEXT_COLOR = "#5c5c5c"
 GRID_COLOR = "#e6e6e6"
+DISPLAY_NAMES = {"vicreg": "VICReg", "sigreg": "SIGReg", "noreg": "No reg.", "svreg": "SVReg",
+                 "random_init": "Random init", "pooledvc-s4": "Ours (ep 15)", "pooledvc-s4-ep6": "Ours (ep 6)",
+                 "vicreg-ep8": "VICReg (ep 8)"}
+EPOCH_SUFFIX = re.compile(r"(.+)-ep(\d+)")
+
+# Bars: series inside a group differ by texture (solid, then 45 and 135 degree hatches over a light
+# wash of the run's color); touching bars are separated by a thin surface-colored gap.
+HATCHES = ("", "////", "\\\\\\\\")
+WASH_ALPHA = 0.12
+BAR_GAP = 0.6  # points
+REF_DASHES = ((0, (5, 3)), (0, (1.5, 1.5)), (0, (5, 1.5, 1.5, 1.5)))
+
+# Points colored by an ordered label: viridis (perceptually uniform, readable with color-vision
+# deficiencies), its hue change keeping up to 9 levels apart. Low values take the green end, high the
+# dark purple one; the yellow end is cut off (1.3:1 contrast on white), so the light end clears 2:1.
+LABEL_CMAP = "viridis"
+LABEL_CMAP_RANGE = (0.75, 0.0)  # (lowest value, highest value) as positions on LABEL_CMAP
+MAX_DISCRETE_LEVELS = 12  # more distinct values than this get a continuous colorbar
+DRAW_ORDER_SEED = 0
 
 # Plotted floor for values that are exactly 0 on a log axis.
 LOG_FLOOR = 1e-8
@@ -54,6 +90,7 @@ STYLE = {
     "grid.linewidth": 0.5,
     "lines.linewidth": 1.3,
     "legend.frameon": False,
+    "hatch.linewidth": 0.6,
     "pdf.fonttype": 42,
 }
 
@@ -61,20 +98,39 @@ STYLE = {
 def run_styles(names: list[str]) -> dict[str, dict]:
     """Line style (color, linestyle) of every run name, stable across figures."""
     free = [i for i in range(len(SLOTS)) if i not in FIXED_SLOT.values()]
-    styles = {}
+    styles, used = {}, set()
     for name in names:
-        key = name.lower()
+        key = method_of(name)
         if key == REFERENCE:
             styles[name] = {"color": REFERENCE_COLOR, "linestyle": ":"}
             continue
-        if key in FIXED_SLOT:
+        if key in FIXED_SLOT and FIXED_SLOT[key] not in used:  # a second epoch of the same method: next free slot
             slot = FIXED_SLOT[key]
         elif free:
             slot = free.pop(0)
         else:
             raise ValueError(f"more than {len(SLOTS)} runs in one figure: facet them instead")
+        used.add(slot)
         styles[name] = {"color": SLOTS[slot], "linestyle": DASHES[slot]}
     return styles
+
+
+def method_of(name: str) -> str:
+    """Run name -> its method, without an "-ep<k>" epoch suffix (vicreg-ep8 -> vicreg)."""
+    match = EPOCH_SUFFIX.fullmatch(name.lower())
+    return match[1] if match else name.lower()
+
+
+def display_name(name: str) -> str:
+    """Run name -> its label in figures: DISPLAY_NAMES, else "<Method> (ep k)" for "<method>-ep<k>" when the
+    method has a display name, else the name unchanged."""
+    key = name.lower()
+    if key in DISPLAY_NAMES:
+        return DISPLAY_NAMES[key]
+    match = EPOCH_SUFFIX.fullmatch(key)
+    if match and match[1] in DISPLAY_NAMES:
+        return f"{DISPLAY_NAMES[match[1]]} (ep {match[2]})"
+    return name
 
 
 def save(fig: plt.Figure, out: str | Path) -> list[Path]:
@@ -83,7 +139,8 @@ def save(fig: plt.Figure, out: str | Path) -> list[Path]:
     out.parent.mkdir(parents=True, exist_ok=True)
     paths = [out.with_suffix(".png"), out.with_suffix(".pdf")]
     for path in paths:
-        fig.savefig(path, dpi=300, bbox_inches="tight")
+        metadata = {"CreationDate": None} if path.suffix == ".pdf" else None  # same bytes on every run
+        fig.savefig(path, dpi=300, bbox_inches="tight", metadata=metadata)
     return paths
 
 
@@ -91,39 +148,201 @@ def overlay(curves: dict[str, np.ndarray], xlabel: str, ylabel: str, title: str)
     """curves: {run_name: (k,) values, descending} -> one log-y figure, one line per run."""
     styles = run_styles(list(curves))
     with plt.rc_context(STYLE):
-        fig, ax = plt.subplots(figsize=(COLUMN_WIDTH, FIGURE_HEIGHT))
+        fig, ax = plt.subplots(figsize=(COLUMN_WIDTH, FIGURE_HEIGHT + LEGEND_HEIGHT))
         for name, y in curves.items():
             x = np.arange(1, len(y) + 1)
-            ax.plot(x, np.maximum(y, LOG_FLOOR), label=name, **styles[name])
+            ax.plot(x, np.maximum(y, LOG_FLOOR), label=display_name(name), **styles[name])
         ax.set_yscale("log")
         ax.set_xlabel(xlabel)
         ax.set_ylabel(ylabel)
         ax.set_title(title, loc="left")
-        ax.legend(loc="best")
-        fig.tight_layout()
+        top_legend(fig, ax.get_legend_handles_labels()[0], ncol=3)
     return fig
 
 
-def plot_spectrum(runs: dict[str, ArrayLike], out: str | Path, normalize: bool = True) -> plt.Figure:
-    """runs: {run_name: Z (N, d)} -> singular spectra overlaid on a log scale.
+def top_legend(fig: plt.Figure, handles: list, ncol: int) -> None:
+    """Legend centered above the axes (never on the data), then the layout below it (LEGEND_HEIGHT per two rows)."""
+    fig.legend(handles=handles, loc="upper center", ncol=ncol, bbox_to_anchor=(0.5, 1.0))
+    rows = -(-len(handles) // ncol)
+    fig.tight_layout(rect=(0, 0, 1, 1 - LEGEND_HEIGHT * max(2, rows) / 2 / fig.get_figheight()))
+
+
+def plot_spectra(spectra: dict[str, ArrayLike], out: str | Path, normalize: bool = True,
+                 title: str = "Singular value spectrum (centered)") -> plt.Figure:
+    """spectra: {run_name: (k,) singular values, descending} -> overlaid on a log scale.
 
     With normalize, each spectrum is divided by its largest value, so runs with
     different embedding scales compare by shape. Exact zeros sit at LOG_FLOOR.
     """
     curves = {}
-    for name, Z in runs.items():
-        s = singular_spectrum(Z)
+    for name, s in spectra.items():
+        s = np.asarray(s, dtype=np.float64)
         curves[name] = s / s[0] if normalize and s[0] > 0 else s
     ylabel = r"$\sigma_k / \sigma_1$" if normalize else r"$\sigma_k$"
-    fig = overlay(curves, "index $k$", ylabel, "Singular value spectrum (centered)")
+    fig = overlay(curves, "index $k$", ylabel, title)
+    save(fig, out)
+    return fig
+
+
+def plot_spectrum(runs: dict[str, ArrayLike], out: str | Path, normalize: bool = True) -> plt.Figure:
+    """runs: {run_name: Z (N, d)} -> singular spectra of the centered Z, overlaid (see plot_spectra)."""
+    return plot_spectra({name: singular_spectrum(Z) for name, Z in runs.items()}, out, normalize)
+
+
+def plot_stds(stds: dict[str, ArrayLike], out: str | Path, title: str = "Per-dimension std") -> plt.Figure:
+    """stds: {run_name: (d,) per-dimension std} -> sorted descending, overlaid on a log scale."""
+    curves = {name: np.sort(np.asarray(s, dtype=np.float64))[::-1] for name, s in stds.items()}
+    fig = overlay(curves, "dimension (sorted)", "std", title)
     save(fig, out)
     return fig
 
 
 def plot_dim_std(runs: dict[str, ArrayLike], out: str | Path) -> plt.Figure:
-    """runs: {run_name: Z (N, d)} -> per-dimension std, sorted descending, overlaid."""
-    curves = {name: np.sort(per_dim_std(Z))[::-1] for name, Z in runs.items()}
-    fig = overlay(curves, "dimension (sorted)", "std", "Per-dimension std")
+    """runs: {run_name: Z (N, d)} -> per-dimension std, sorted descending, overlaid (see plot_stds)."""
+    return plot_stds({name: per_dim_std(Z) for name, Z in runs.items()}, out)
+
+
+def draw_bar(ax: plt.Axes, x: float, width: float, values: np.ndarray, color: str, hatch: str,
+             bottom: float) -> None:
+    """values: (n_seeds,) -> one bar at x from bottom to the mean; with >= 2 seeds, the sample std
+    (ddof=1) as an error bar and one dot per seed."""
+    mean = float(values.mean())
+    style = {"edgecolor": "white", "linewidth": BAR_GAP}
+    if hatch:
+        style |= {"facecolor": to_rgba(color, WASH_ALPHA), "hatch": hatch, "hatchcolor": color}
+    else:
+        style |= {"facecolor": color}
+    ax.bar(x, mean - bottom, width, bottom=bottom, **style)
+    if len(values) >= 2:
+        ax.errorbar(x, mean, yerr=values.std(ddof=1), color=TEXT_COLOR, linewidth=0.7, capsize=1.5,
+                    capthick=0.7)
+        ax.scatter(np.full(len(values), x), values, s=5, color=TEXT_COLOR, edgecolors="white",
+                   linewidths=0.4, zorder=3)
+
+
+def plot_bars(panels: dict[str, dict[str, dict[str, ArrayLike]]], out: str | Path, ylabel: str,
+              refs: dict[str, dict[str, float]] | None = None, log: bool = False,
+              bottom: float = 0.0) -> plt.Figure:
+    """panels: {panel_title: {run_name: {series: (n_seeds,) values}}} -> one bar group per run.
+
+    Panels are stacked and share the x axis (run names as tick labels). The run's color carries
+    identity; the series inside a group differ by texture (first solid, then hatched), named in a
+    neutral legend. Bar height is the mean over seeds (see draw_bar for the spread). refs:
+    {panel_title: {name: y}} adds dashed reference lines in the reference gray, in the legend by
+    name and with their value at the right edge. log uses a base-2 axis; bars start at bottom
+    (use the smallest possible value, e.g. 1 for RankMe, on a log axis).
+    """
+    names = list(dict.fromkeys(n for runs in panels.values() for n in runs))
+    series = list(dict.fromkeys(s for runs in panels.values() for r in runs.values() for s in r))
+    ref_names = list(dict.fromkeys(k for r in (refs or {}).values() for k in r))
+    if len(series) > len(HATCHES) or len(ref_names) > len(REF_DASHES):
+        raise ValueError(f"at most {len(HATCHES)} series and {len(REF_DASHES)} reference lines")
+    styles = run_styles(names)
+    width = 0.8 / len(series)
+    with plt.rc_context(STYLE):
+        fig, axes = plt.subplots(len(panels), 1, figsize=(COLUMN_WIDTH, BAR_PANEL_HEIGHT * len(panels) + LEGEND_HEIGHT),
+                                 sharex=True, squeeze=False)
+        for ax, (title, runs) in zip(axes[:, 0], panels.items()):
+            ax.set_axisbelow(True)
+            for i, name in enumerate(names):
+                for j, s in enumerate(series):
+                    values = np.asarray(runs.get(name, {}).get(s, []), dtype=np.float64)
+                    if values.size:
+                        x = i + (j - (len(series) - 1) / 2) * width
+                        draw_bar(ax, x, width, values, styles[name]["color"], HATCHES[j], bottom)
+            panel_refs = sorted((refs or {}).get(title, {}).items(), key=lambda item: item[1])
+            last = len(panel_refs) - 1
+            for k, (ref, y) in enumerate(panel_refs):
+                # Lowest value label under its line, highest above, so two close lines never collide.
+                va = "center" if last == 0 or 0 < k < last else "top" if k == 0 else "bottom"
+                ax.axhline(y, color=SECONDARY_TEXT_COLOR, linewidth=0.9,
+                           linestyle=REF_DASHES[ref_names.index(ref)], zorder=2.5)
+                ax.annotate(f"{y:.3g}", xy=(1, y), xycoords=("axes fraction", "data"), xytext=(2, 0),
+                            textcoords="offset points", ha="left", va=va, fontsize=6,
+                            color=SECONDARY_TEXT_COLOR)
+            if log:
+                ax.set_yscale("log", base=2)
+                ax.yaxis.set_major_locator(LogLocator(base=2, numticks=12))
+                ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+                ax.set_ylim(bottom=bottom)
+            ax.grid(axis="x", visible=False)
+            ax.set_title(title, loc="left")
+            ax.set_ylabel(ylabel)
+        if len(names) > ROTATE_TICKS_ABOVE:  # one line each, slanted, so long names do not collide
+            axes[-1, 0].set_xticks(range(len(names)), [display_name(n) for n in names], rotation=30, ha="right",
+                                   rotation_mode="anchor")
+        else:
+            axes[-1, 0].set_xticks(range(len(names)), [tick_label(n) for n in names])
+        handles = [Patch(facecolor=to_rgba(REFERENCE_COLOR, WASH_ALPHA) if HATCHES[j] else REFERENCE_COLOR,
+                         edgecolor="white", hatch=HATCHES[j], hatchcolor=REFERENCE_COLOR, label=s)
+                   for j, s in enumerate(series)]
+        handles += [Line2D([], [], color=SECONDARY_TEXT_COLOR, linewidth=0.9, linestyle=REF_DASHES[k], label=r)
+                    for k, r in enumerate(ref_names)]
+        top_legend(fig, handles, ncol=2)
+    save(fig, out)
+    return fig
+
+
+def tick_label(name: str) -> str:
+    """Run name -> display name, on two lines when it is long enough to collide with its neighbors."""
+    label = display_name(name)
+    return label.replace(" ", "\n", 1) if len(label) > 8 else label
+
+
+def label_colors(k: int) -> list[tuple]:
+    """k ordered levels -> k RGBA colors sampled evenly over LABEL_CMAP_RANGE, low to high."""
+    cmap = plt.get_cmap(LABEL_CMAP)
+    return [cmap(t) for t in np.linspace(*LABEL_CMAP_RANGE, k)]
+
+
+def percent(share: float) -> str:
+    """Variance share -> percent label that stays informative near 0 and 1 (0.06%, 99.9%)."""
+    if share < 0.01:
+        return f"{share:.2%}"
+    return f"{share:.1%}" if share > 0.99 else f"{share:.0%}"
+
+
+def plot_pca(runs: dict[str, tuple[ArrayLike, ArrayLike]], out: str | Path, label: str,
+             shares: dict[str, ArrayLike] | None = None, title: str | None = None) -> plt.Figure:
+    """runs: {run_name: (coords (N, 2), values (N,))} -> one scatter panel per run, colored by value.
+
+    Up to MAX_DISCRETE_LEVELS distinct values (pooled over runs) each get one color of label_colors,
+    named on a discrete colorbar; more values (e.g. time) get a continuous colorbar over the same
+    colors. Points are drawn in a fixed random order so no level hides another. Both axes of a panel
+    share one scale, so a direction with little variance shows as a flat cloud; panels have no ticks:
+    they compare the shape of each embedding, not its scale (plot_stds shows scale).
+    shares: {run_name: (2,) variance share of PC1 and PC2}, shown in the axis labels. title goes
+    above the panels, on the left.
+    """
+    levels = np.unique(np.concatenate([np.asarray(v, dtype=np.float64) for _, v in runs.values()]))
+    discrete = len(levels) <= MAX_DISCRETE_LEVELS
+    cmap = ListedColormap(label_colors(len(levels) if discrete else 256))
+    norm = Normalize(-0.5, len(levels) - 0.5) if discrete else Normalize(levels[0], levels[-1])
+    with plt.rc_context(STYLE):
+        fig, axes = plt.subplots(1, len(runs), figsize=(TEXT_WIDTH, PCA_HEIGHT), squeeze=False,
+                                 layout="constrained")
+        for ax, (name, (coords, values)) in zip(axes[0], runs.items()):
+            coords = np.asarray(coords, dtype=np.float64)  # (N, 2)
+            values = np.asarray(values, dtype=np.float64)  # (N,)
+            color = np.searchsorted(levels, values) if discrete else values
+            order = np.random.default_rng(DRAW_ORDER_SEED).permutation(len(coords))
+            points = ax.scatter(coords[order, 0], coords[order, 1], c=color[order], cmap=cmap, norm=norm,
+                                s=2, linewidths=0, rasterized=True)
+            share = None if shares is None else shares.get(name)
+            ax.set_xlabel("PC1" if share is None else f"PC1 ({percent(share[0])})")
+            ax.set_ylabel("PC2" if share is None else f"PC2 ({percent(share[1])})")
+            ax.set_aspect("equal", adjustable="datalim")
+            ax.set_title(display_name(name), loc="left")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.grid(False)
+        bar = fig.colorbar(points, ax=axes[0], fraction=0.03, pad=0.01, aspect=15)
+        if discrete:
+            bar.set_ticks(range(len(levels)), labels=[f"{v:g}" for v in levels])
+        bar.set_label(label)
+        bar.outline.set_linewidth(0)
+        if title:
+            fig.suptitle(title, x=0.0, ha="left", fontsize=STYLE["axes.titlesize"])
     save(fig, out)
     return fig
 
