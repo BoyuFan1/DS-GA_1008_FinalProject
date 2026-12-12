@@ -21,6 +21,28 @@
       "status": "ok",
       "commit": "bf5b911",
       "ended": "2026-12-11T20:02"
+    },
+    {
+      "name": "sigreg-ep6",
+      "seed": 0,
+      "stage": "refs",
+      "epochs": 6,
+      "coeff": null,
+      "wandb": "-",
+      "linear_alpha": 0.1672,
+      "linear_zeta": 0.4434,
+      "linear": 0.3053,
+      "knn_alpha": 0.3202,
+      "knn_zeta": 0.5345,
+      "knn": 0.4274,
+      "mean": 0.36635,
+      "rankme_pooled": 2.4131392074640274,
+      "rankme_tokens": 6.196276103609538,
+      "between_share": 0.06260471725820405,
+      "val_loss": 0.6985688805580139,
+      "status": "ok",
+      "commit": "33bd4e8",
+      "ended": "2026-12-11T20:09"
     }
   ],
   "notes": []

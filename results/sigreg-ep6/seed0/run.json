@@ -1,0 +1,10 @@
+{
+  "run": "sigreg-ep6",
+  "seed": 0,
+  "epochs": 6,
+  "num_frames": 4,
+  "export_commit": "33bd4e8+dirty",
+  "results_commit": "33bd4e8",
+  "date": "2026-12-11T20:09:41",
+  "val_loss": 0.6985688805580139
+}

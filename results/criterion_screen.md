@@ -12,6 +12,7 @@ pooled variance / token variance (`analysis.collapse.between_share`). W&B: loggi
 | run | stage | epochs | coeff | linear α | linear ζ | linear | kNN α | kNN ζ | kNN | mean | RankMe pooled | RankMe tokens | between share | val loss | GPU h | W&B | commit |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | vicreg-ep6 | refs | 6 | - | 0.1650 | 0.4035 | 0.2842 | 0.1866 | 0.3496 | 0.2681 | **0.2762** | 64.67 | 121.16 | 0.0082 | 6.2607 | - | - | bf5b911 |
+| sigreg-ep6 | refs | 6 | - | 0.1672 | 0.4434 | 0.3053 | 0.3202 | 0.5345 | 0.4274 | **0.3664** | 2.41 | 6.20 | 0.0626 | 0.6986 | - | - | 33bd4e8 |
 
 ## Full runs (15 epochs), sorted by mean
 
