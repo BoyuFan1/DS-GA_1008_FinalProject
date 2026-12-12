@@ -118,6 +118,18 @@ def between_share(pooled: ArrayLike, tokens: ArrayLike) -> float:
     tokens_var = as_matrix(tokens).var(axis=0).sum()
     return float(pooled_var / tokens_var) if tokens_var > 0 else float("nan")
 
+def variance_split(pooled_std: ArrayLike, token_std: ArrayLike) -> tuple[float, float]:
+    """pooled_std, token_std: (d,) per_dim_std of the pooled embeddings and of their tokens -> (within, between).
+
+    The law of total variance of between_share, summed over the d dimensions: between = sum_c var(pooled)_c,
+    within = sum_c var(tokens)_c - between, so between / (within + between) is between_share.
+    """
+    pooled_std, token_std = (np.asarray(s, dtype=np.float64) for s in (pooled_std, token_std))
+    if pooled_std.ndim != 1 or pooled_std.shape != token_std.shape:
+        raise ValueError(f"expected two (d,) stds, got {pooled_std.shape} and {token_std.shape}")
+    between, total = float(np.square(pooled_std).sum()), float(np.square(token_std).sum())
+    return total - between, between
+
 
 def collapse_report(Z: ArrayLike, dead_rel_std: float = 1e-3) -> dict[str, Any]:
     """Z: (N, d) -> every collapse metric of Z in one dict.

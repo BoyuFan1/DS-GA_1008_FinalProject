@@ -23,6 +23,7 @@ A label without "(ep k)" is the 15-epoch encoder. "Ours" is pooled VC (config `c
 |---|---|
 | `probe_mse` | linear and kNN probe MSE on α and ζ; random init as reference lines |
 | `epoch_curve_slides` | val mean over epochs per method, star at the best epoch (slide version of `results/epoch_curve.png`) |
+| `variance_split` | token variance split by the law of total variance: within- vs between-window variance over epochs 2-15 per method (star: best epoch, gray: random init), with a zoom on the methods that keep their scale |
 | `rankme` | effective rank (RankMe) of pooled and token embeddings |
 | `spectrum_pooled` | singular value spectrum of the pooled embeddings |
 | `dim_std_pooled` | per-dimension std of the pooled embeddings |
@@ -43,4 +44,5 @@ From the repo root, with `PYTHONPATH` set to it (`epoch_curve.py` also needs `TH
 ```bash
 python scripts/make_figures_v2.py --out results/figures_v2 --runs random_init vicreg-ep8 sigreg-ep10 svreg noreg-ep8 pooledvc-s4-ep6 pooledvc-s4
 python scripts/epoch_curve.py --methods noreg   # every epoch already evaluated: only rewrites the table and both curve figures
+python scripts/variance_split.py                # from the dim_std csvs of every evaluated epoch; no GPU
 ```

@@ -22,7 +22,7 @@ import numpy as np
 from matplotlib.colors import ListedColormap, Normalize, to_rgba
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
-from matplotlib.ticker import FuncFormatter, LogLocator
+from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
 from analysis.collapse import ArrayLike, per_dim_std, singular_spectrum
 
@@ -453,3 +453,129 @@ def plot_epoch_curves(means: dict[str, Curve], probes: dict[str, dict[str, Curve
     paths = save(fig, out)
     plt.close(fig)
     return paths
+
+
+SHARE_LINES = (0.005, 0.01, 0.1)    # constant between-window shares drawn by plot_variance_split
+SPLIT_PAD = 0.4                     # decades of margin around the data in plot_variance_split
+ZOOM_PAD = 0.25                     # decades of margin around the zoomed points
+SHARE_DASH = (0, (4, 3))
+SHARE_LABEL_SPAN = 0.35             # decades along a share line taken by its label
+Limits = tuple[float, float]        # (low, high) as log10
+
+
+def padded(values: np.ndarray, pad: float) -> Limits:
+    """values: (n,) positive -> their log10 range widened by pad decades on both sides."""
+    logs = np.log10(values)
+    return float(logs.min() - pad), float(logs.max() + pad)
+
+
+def draw_share_lines(ax: plt.Axes, shares: tuple[float, ...], xlim: Limits, ylim: Limits,
+                     points: np.ndarray) -> None:
+    """Dashed lines of constant between share s (between = within * s / (1 - s)), each labeled with s at the
+    place along its visible part farthest from points: (n, 2) log10 (within, between) of the plotted markers.
+    The label of the lowest line sits below it, the others above."""
+    for share in shares:
+        lift = np.log10(share / (1 - share))
+        x = np.logspace(xlim[0], xlim[1], 2)
+        ax.plot(x, x * 10 ** lift, color=SECONDARY_TEXT_COLOR, linestyle=SHARE_DASH, linewidth=0.6, zorder=1)
+        enter, leave = max(xlim[0], ylim[0] - lift), min(xlim[1], ylim[1] - lift)
+        if leave - enter < SHARE_LABEL_SPAN:
+            continue
+        below = share == min(shares)
+        side = -0.5 * SHARE_LABEL_SPAN if below else 0.5 * SHARE_LABEL_SPAN   # label center off the line, decades
+        starts = np.linspace(enter + 0.05 * (leave - enter), leave - SHARE_LABEL_SPAN, 40)
+        clearance = [min_distance(points, [(s + f * SHARE_LABEL_SPAN - side / 2, s + f * SHARE_LABEL_SPAN + lift + side / 2)
+                                           for f in (0.0, 0.5, 1.0)]) for s in starts]
+        at = starts[int(np.argmax(clearance))]
+        ax.annotate(f"{share * 100:g}%", (10 ** at, 10 ** (at + lift)), textcoords="offset points",
+                    xytext=(1.5, -1.5) if below else (-1.5, 1.5), rotation=45, rotation_mode="anchor",
+                    ha="left", va="top" if below else "bottom", fontsize=6.5, color=SECONDARY_TEXT_COLOR, zorder=2)
+
+
+def min_distance(points: np.ndarray, probes: list[tuple[float, float]]) -> float:
+    """points: (n, 2), probes: k (x, y) -> smallest distance between a probe and a point (inf without points)."""
+    if len(points) == 0:
+        return float("inf")
+    return float(np.min(np.linalg.norm(points[None, :, :] - np.array(probes)[:, None, :], axis=2)))
+
+
+def draw_variance_split(ax: plt.Axes, paths: dict[str, tuple[np.ndarray, np.ndarray]], styles: dict[str, dict],
+                        labels: dict[str, str], best: dict[str, tuple[float, float]],
+                        reference: tuple[float, float] | None, shares: tuple[float, ...],
+                        xlim: Limits, ylim: Limits) -> None:
+    """One panel of plot_variance_split on log-log axes with equal decades, limited to xlim, ylim (log10)."""
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    markers = [np.column_stack(wb) for wb in paths.values()] + [np.array([p]) for p in best.values()]
+    markers += [np.array([reference])] if reference is not None else []
+    logs = np.log10(np.concatenate(markers))
+    inside = (logs[:, 0] >= xlim[0]) & (logs[:, 0] <= xlim[1]) & (logs[:, 1] >= ylim[0]) & (logs[:, 1] <= ylim[1])
+    draw_share_lines(ax, shares, xlim, ylim, logs[inside])
+    for name, (w, b) in paths.items():
+        style = styles[name]
+        ax.plot(w, b, marker="o", markersize=2.5, label=labels.get(name, display_name(name)), **style)
+        ax.plot(w[0], b[0], marker="o", markersize=4.5, markerfacecolor="white", markeredgecolor=style["color"],
+                markeredgewidth=0.8, linestyle="none", zorder=3)
+        if name in best:
+            ax.plot(*best[name], marker="*", markersize=10, color=style["color"], markeredgecolor="white",
+                    markeredgewidth=0.5, linestyle="none", zorder=4)
+    if reference is not None:
+        ax.plot(*reference, marker="o", markersize=5, color=REFERENCE_COLOR, linestyle="none",
+                label=display_name(REFERENCE), zorder=3)
+    ax.set_xlim(10 ** xlim[0], 10 ** xlim[1])
+    ax.set_ylim(10 ** ylim[0], 10 ** ylim[1])
+    ax.set_aspect("equal")
+    for axis, (low, high) in ((ax.xaxis, xlim), (ax.yaxis, ylim)):
+        few = high - low < 3   # a zoom spanning few decades also gets 2x and 5x ticks, written plainly
+        axis.set_major_locator(LogLocator(subs=(1.0, 2.0, 5.0) if few else (1.0,), numticks=20))
+        if few:
+            axis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+        axis.set_minor_formatter(NullFormatter())
+    ax.set_xlabel("within-window variance (sum over dims)")
+
+
+def plot_variance_split(paths: dict[str, tuple[ArrayLike, ArrayLike]], out: str | Path,
+                        labels: dict[str, str] | None = None, best: dict[str, tuple[float, float]] | None = None,
+                        reference: tuple[float, float] | None = None, zoom: list[str] | None = None,
+                        shares: tuple[float, ...] = SHARE_LINES) -> list[Path]:
+    """Law of total variance of the tokens: within- vs between-window variance, log-log; returns the saved paths.
+
+    paths: {run_name: (within, between)}, each (E,) summed over the dims (collapse.variance_split), in epoch
+    order -> one line per run, an open circle at its first epoch; best: {run_name: (within, between)} -> a star;
+    reference: (within, between) of the random init -> a gray point. Dashed: constant between share s, i.e.
+    between = within * s / (1 - s), at 45 degrees (equal decades on both axes). zoom: runs whose best points
+    (with the reference) set the limits of a second, zoomed panel, outlined in the first. labels: {run_name: label}.
+    """
+    labels, best = labels or {}, best or {}
+    styles = run_styles(list(paths))
+    paths = {name: (np.asarray(w, dtype=float), np.asarray(b, dtype=float)) for name, (w, b) in paths.items()}
+    extra = [reference] if reference is not None else []
+    xs = np.concatenate([w for w, _ in paths.values()] + [np.array([p[0]]) for p in extra])
+    ys = np.concatenate([b for _, b in paths.values()] + [np.array([p[1]]) for p in extra])
+    panels = [(padded(xs, SPLIT_PAD), padded(ys, SPLIT_PAD), "all epochs")]
+    if zoom:
+        focus = np.array([best[name] for name in zoom] + extra)
+        panels.append((padded(focus[:, 0], ZOOM_PAD), padded(focus[:, 1], ZOOM_PAD), "zoom"))
+    spans = [(x[1] - x[0], y[1] - y[0]) for x, y, _ in panels]
+    height = 3.4
+    with plt.rc_context(STYLE):
+        fig, axes = plt.subplots(1, len(panels), squeeze=False, figsize=(TEXT_WIDTH if zoom else COLUMN_WIDTH, height),
+                                 gridspec_kw={"width_ratios": [dx / dy for dx, dy in spans]})
+        for ax, (xlim, ylim, title) in zip(axes[0], panels):
+            draw_variance_split(ax, paths, styles, labels, best, reference, shares, xlim, ylim)
+            ax.set_title(f"Variance split of the tokens, val ({title})", loc="left")
+        axes[0][0].set_ylabel("between-window variance (sum over dims)")
+        if zoom:
+            (x0, x1), (y0, y1), _ = panels[1]
+            axes[0][0].add_patch(plt.Rectangle((10 ** x0, 10 ** y0), 10 ** x1 - 10 ** x0, 10 ** y1 - 10 ** y0,
+                                               fill=False, edgecolor=SECONDARY_TEXT_COLOR, linewidth=0.6, zorder=5))
+        handles = axes[0][0].get_legend_handles_labels()[0]
+        handles += [Line2D([], [], marker="o", markersize=4.5, markerfacecolor="white", markeredgecolor=TEXT_COLOR,
+                           linestyle="none", label="first epoch (2)"),
+                    Line2D([], [], marker="*", markersize=8, color=TEXT_COLOR, linestyle="none", label="best epoch"),
+                    Line2D([], [], color=SECONDARY_TEXT_COLOR, linestyle=SHARE_DASH, linewidth=0.6,
+                           label="constant between share")]
+        top_legend(fig, handles, ncol=5 if zoom else 3)
+    paths_out = save(fig, out)
+    plt.close(fig)
+    return paths_out
