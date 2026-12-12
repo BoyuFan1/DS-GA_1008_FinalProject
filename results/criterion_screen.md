@@ -12,6 +12,7 @@ cov_coeff (off: use_cov false). W&B: logging mode of the run
 
 | run | stage | epochs | coeff | pooled cov | linear α | linear ζ | linear | kNN α | kNN ζ | kNN | mean | RankMe pooled | RankMe tokens | between share | val loss | GPU h | W&B | commit |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| pooledvc-s4-ep6 | 1 | 6 | 45 | cov x 1 | 0.1241 | 0.3903 | 0.2572 | 0.0918 | 0.4516 | 0.2717 | **0.2644** | 56.89 | 99.97 | 0.0915 | 42.9374 | 1.11 | online | 98b1e62 |
 | vicreg-ep6 | refs | 6 | - | - | 0.1650 | 0.4035 | 0.2842 | 0.1866 | 0.3496 | 0.2681 | **0.2762** | 64.67 | 121.16 | 0.0082 | 6.2607 | - | - | bf5b911 |
 | pooledvc-s1-ep6 | 1 | 6 | 45 | cov x 1 | 0.1258 | 0.4765 | 0.3012 | 0.2171 | 0.4868 | 0.3520 | **0.3266** | 22.93 | 78.87 | 0.1057 | 49.2248 | 1.09 | online | 16b502b |
 | noreg-ep6 | refs | 6 | - | - | 0.1661 | 0.4727 | 0.3194 | 0.3881 | 0.3029 | 0.3455 | **0.3325** | 19.82 | 66.92 | 0.0198 | 0.0001 | - | - | bf5b911 |
