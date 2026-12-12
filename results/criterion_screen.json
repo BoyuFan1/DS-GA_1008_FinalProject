@@ -1,0 +1,27 @@
+{
+  "rows": [
+    {
+      "name": "vicreg-ep6",
+      "seed": 0,
+      "stage": "refs",
+      "epochs": 6,
+      "coeff": null,
+      "wandb": "-",
+      "linear_alpha": 0.165,
+      "linear_zeta": 0.4035,
+      "linear": 0.2842,
+      "knn_alpha": 0.1866,
+      "knn_zeta": 0.3496,
+      "knn": 0.2681,
+      "mean": 0.27615,
+      "rankme_pooled": 64.66936251351386,
+      "rankme_tokens": 121.16054701442191,
+      "between_share": 0.0082297741668527,
+      "val_loss": 6.260708332061768,
+      "status": "ok",
+      "commit": "bf5b911",
+      "ended": "2026-12-11T20:02"
+    }
+  ],
+  "notes": []
+}

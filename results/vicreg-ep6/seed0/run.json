@@ -1,0 +1,10 @@
+{
+  "run": "vicreg-ep6",
+  "seed": 0,
+  "epochs": 6,
+  "num_frames": 4,
+  "export_commit": "bf5b911",
+  "results_commit": "bf5b911",
+  "date": "2026-12-11T20:02:41",
+  "val_loss": 6.260708332061768
+}

@@ -1,0 +1,22 @@
+# Criterion v0 (pooled_vc) screening (val, seed 0)
+
+Written by `scripts/run_queue_criterion.py` after every run (docs/criterion_v0_spec.md). All numbers are
+val (score.py without --test): MSE of the linear and kNN probes on z-scored alpha and zeta; **mean** =
+(linear + kNN) / 2, the ranking rule. 6-epoch rows: 6 epochs of the 15-epoch cosine schedule; the baseline
+references (`<baseline>-ep6`) are the baselines' own ConvEncoder_5.pth, not retrained. between share =
+pooled variance / token variance (`analysis.collapse.between_share`). W&B: logging mode of the run
+(offline runs are synced later). commit: code of the export (+dirty: uncommitted tracked changes).
+
+## 6-epoch runs, sorted by mean
+
+| run | stage | epochs | coeff | linear α | linear ζ | linear | kNN α | kNN ζ | kNN | mean | RankMe pooled | RankMe tokens | between share | val loss | GPU h | W&B | commit |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| vicreg-ep6 | refs | 6 | - | 0.1650 | 0.4035 | 0.2842 | 0.1866 | 0.3496 | 0.2681 | **0.2762** | 64.67 | 121.16 | 0.0082 | 6.2607 | - | - | bf5b911 |
+
+## Full runs (15 epochs), sorted by mean
+
+(none yet)
+
+## Decisions
+
+(none yet)
