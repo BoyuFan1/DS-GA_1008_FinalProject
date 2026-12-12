@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -25,7 +26,8 @@ def test_pooled_and_token_reports(tmp_path: Path) -> None:
                     "--out", str(tmp_path / "out"), "--tag", "t"], cwd=REPO, check=True, capture_output=True)
 
     runs = json.loads((tmp_path / "out" / "t_val.json").read_text())["runs"]
-    assert set(runs["run"]) == {"pooled", "tokens"} and set(runs["plain"]) == {"pooled"}
+    assert set(runs["run"]) == {"pooled", "tokens", "between_share"} and set(runs["plain"]) == {"pooled", "between_share"}
+    assert runs["plain"]["between_share"] is None and 0 <= runs["run"]["between_share"] <= 1
     assert runs["run"]["pooled"]["rankme"] == 1.0
     assert runs["run"]["tokens"]["rankme"] > 0.9 * d
     assert runs["run"]["tokens"]["n"] == n * hw
@@ -48,6 +50,9 @@ def test_run_dir_has_plot_ready_files(tmp_path: Path) -> None:
     summary = json.loads((run_dir / "collapse.json").read_text())
     assert summary["pooled"]["n"] == n and summary["tokens"]["n"] == n * hw
     assert len(summary["pca_pooled_variance_share"]) == 2
+    with np.load(tmp_path / "run.npz") as X, np.load(tmp_path / "run_tokens.npz") as Z:  # independent here, so > 1 is fine
+        expected = X["X_val"].astype(np.float64).var(0).sum() / Z["Z_tokens_val"].astype(np.float64).var(0).sum()
+    assert summary["between_share"] == pytest.approx(expected)
     for level in ("pooled", "tokens"):
         assert len(list(csv.DictReader(open(run_dir / f"spectrum_{level}.csv")))) == d
         assert len(list(csv.DictReader(open(run_dir / f"dim_std_{level}.csv")))) == d

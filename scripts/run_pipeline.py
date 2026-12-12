@@ -43,10 +43,11 @@ Written by `scripts/run_pipeline.py`, one row per run, in the order the runs fin
 Probes: `python score.py <npz>` (val only; Ridge and kNN on z-scored labels, MSE of alpha and zeta,
 hyperparameters picked on val). Embeddings: final encoder, eval mode, no input noise, global average
 pooling (d = 128). Collapse: `analysis/collapse.py` on val, pooled vectors (N = 1,776) and spatial
-tokens (N = 1,776 x 196); dead = std <= 1e-3 x max std. Hours and peak memory from the run's metrics.jsonl.
+tokens (N = 1,776 x 196); dead = std <= 1e-3 x max std; between share = sum of pooled variances / sum of
+token variances (the between-window part of the token variance). Hours and peak memory from the run's metrics.jsonl.
 
-| run | seed | epochs | linear α | linear ζ | linear | kNN α | kNN ζ | kNN | RankMe pooled | RankMe tokens | dead pooled | std max / median pooled | std max / median tokens | val loss | GPU h | peak GB | commit |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| run | seed | epochs | linear α | linear ζ | linear | kNN α | kNN ζ | kNN | RankMe pooled | RankMe tokens | between share | dead pooled | std max / median pooled | std max / median tokens | val loss | GPU h | peak GB | commit |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 """
 
 
@@ -179,6 +180,7 @@ def append_row(name: str, seed: int, epochs: str, s: dict, c: dict, facts: dict)
 
     row = (f"| {name} | {seed} | {epochs} | {s['linear_alpha']:.4f} | {s['linear_zeta']:.4f} | {s['linear']:.4f} "
            f"| {s['knn_alpha']:.4f} | {s['knn_zeta']:.4f} | {s['knn']:.4f} | {p['rankme']:.2f} | {tok('rankme', '.2f')} "
+           f"| {format(c['between_share'], '.4f') if c.get('between_share') is not None else '-'} "
            f"| {p['n_dead_dims']} | {p['std_max']:.3g} / {p['std_median']:.3g} "
            f"| {tok('std_max', '.3g')} / {tok('std_median', '.3g')} "
            f"| {format(facts['val_loss'], '.4f') if facts else '-'} | {format(facts['hours'], '.2f') if facts else '-'} "

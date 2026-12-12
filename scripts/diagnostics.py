@@ -16,7 +16,7 @@ The run name is the file name without .npz. Only train and val are allowed: the
 test split is for score.py --test alone.
 
 With --run-dir DIR (one .npz only), also writes the run's plot-ready files to DIR:
-collapse.json (scalar metrics per level, PCA variance shares), spectrum_<level>.csv,
+collapse.json (scalar metrics per level, between_share, PCA variance shares), spectrum_<level>.csv,
 dim_std_<level>.csv, and pca_<split>.csv (pooled embeddings on their top two principal
 axes, with each sample's id, alpha and zeta).
 """
@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from analysis.collapse import collapse_report, pca_2d
+from analysis.collapse import between_share, collapse_report, pca_2d
 from analysis.plots import plot_dim_std, plot_spectrum
 
 ARRAYS = ("per_dim_std", "spectrum")
@@ -65,8 +65,9 @@ def write_csv(path: Path, header: list[str], rows: Iterable[Iterable[object]]) -
         writer.writerows([f"{v:.8g}" if isinstance(v, float) else v for v in row] for row in rows)
 
 
-def write_run_dir(run_dir: Path, path: Path, split: str, reports: dict[str, dict]) -> None:
-    """Plot-ready files of one run (module docstring). reports: level -> collapse_report of that level."""
+def write_run_dir(run_dir: Path, path: Path, split: str, reports: dict[str, dict], between: float | None) -> None:
+    """Plot-ready files of one run (module docstring). reports: level -> collapse_report of that level;
+    between: between_share of the run (None without tokens)."""
     run_dir.mkdir(parents=True, exist_ok=True)
     for level, r in reports.items():
         write_csv(run_dir / f"spectrum_{level}.csv", ["index", "singular_value"],
@@ -75,13 +76,13 @@ def write_run_dir(run_dir: Path, path: Path, split: str, reports: dict[str, dict
                   ((i, float(v)) for i, v in enumerate(r["per_dim_std"])))
     with np.load(path) as data:
         X, y, ids = data[f"X_{split}"], data[f"y_{split}"], data[f"ids_{split}"]   # (N, d), (N, 2), (N,)
-    coords, share = pca_2d(X)                                                       # (N, 2), (2,)
+    coords, pca_share = pca_2d(X)                                                   # (N, 2), (2,)
     write_csv(run_dir / f"pca_{split}.csv", ["id", "pc1", "pc2", "alpha", "zeta"],
               ((str(i), float(c[0]), float(c[1]), float(l[0]), float(l[1])) for i, c, l in zip(ids, coords, y)))
     summary = {level: {k: v for k, v in r.items() if k not in ARRAYS} for level, r in reports.items()}
     (run_dir / "collapse.json").write_text(json.dumps(
-        {"split": split, "source": path.as_posix(), **summary,
-         "pca_pooled_variance_share": [float(v) for v in share]}, indent=2))
+        {"split": split, "source": path.as_posix(), **summary, "between_share": between,
+         "pca_pooled_variance_share": [float(v) for v in pca_share]}, indent=2))
 
 
 def main() -> None:
@@ -110,10 +111,13 @@ def main() -> None:
             reports[name][level] = collapse_report(Z)
     summary = {name: {level: {k: v for k, v in r.items() if k not in ARRAYS} for level, r in levels.items()}
                for name, levels in reports.items()}
+    shares = {name: between_share(runs["pooled"][name], Z) for name, Z in runs["tokens"].items()}
 
     args.out.mkdir(parents=True, exist_ok=True)
     stem = args.out / f"{args.tag}_{args.split}"
-    Path(f"{stem}.json").write_text(json.dumps({"split": args.split, "runs": summary}, indent=2))
+    Path(f"{stem}.json").write_text(json.dumps(
+        {"split": args.split, "runs": {name: {**levels, "between_share": shares.get(name)}
+                                       for name, levels in summary.items()}}, indent=2))
     for level, level_runs in runs.items():
         if level_runs:
             suffix = "" if level == "pooled" else f"_{level}"
@@ -126,9 +130,12 @@ def main() -> None:
         for level, r in levels.items():
             print(f"{name:<24} {level:<7} {r['n']:8d} {r['d']:5d} {r['rankme']:8.2f} {r['n_dead_dims']:5d}"
                   f" {r['std_max']:9.3g} {r['std_median']:9.3g} {r['var_top1']:6.3f} {r['var_top10']:6.3f}")
+    for name, share in shares.items():
+        print(f"{name:<24} between_share {share:.4f} (pooled variance / token variance)")
     print(f"wrote {stem}.json and figures")
     if args.run_dir is not None:
-        write_run_dir(args.run_dir, args.paths[0], args.split, reports[args.paths[0].stem])
+        write_run_dir(args.run_dir, args.paths[0], args.split, reports[args.paths[0].stem],
+                      shares.get(args.paths[0].stem))
         print(f"wrote {args.run_dir}")
 
 

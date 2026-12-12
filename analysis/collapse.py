@@ -106,6 +106,19 @@ def pca_2d(Z: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
     return Zc @ axes.T, share
 
 
+def between_share(pooled: ArrayLike, tokens: ArrayLike) -> float:
+    """pooled: (N, d) per-sample means of the tokens, tokens: (N * P, d) -> between-sample share of the variance.
+
+    Law of total variance, per dimension c: var(tokens)_c = var(pooled)_c (between samples) + mean over samples
+    of the within-sample variance. Returns sum_c var(pooled)_c / sum_c var(tokens)_c, in [0, 1]: 1 when every
+    position of a sample has the same vector, 0 when all samples share the same mean. Population variances.
+    tokens may be a random subsample of the rows (its variance is then an estimate).
+    """
+    pooled_var = as_matrix(pooled).var(axis=0).sum()
+    tokens_var = as_matrix(tokens).var(axis=0).sum()
+    return float(pooled_var / tokens_var) if tokens_var > 0 else float("nan")
+
+
 def collapse_report(Z: ArrayLike, dead_rel_std: float = 1e-3) -> dict[str, Any]:
     """Z: (N, d) -> every collapse metric of Z in one dict.
 

@@ -5,6 +5,7 @@ import pytest
 import torch
 
 from analysis.collapse import (
+    between_share,
     collapse_report,
     pca_2d,
     per_dim_std,
@@ -147,3 +148,17 @@ def test_pca_2d_recovers_the_two_main_axes() -> None:
 def test_pca_2d_sign_does_not_depend_on_the_input_sign() -> None:
     Z = low_rank(300, 6, 3)
     np.testing.assert_allclose(pca_2d(Z)[0], pca_2d(-Z)[0] * -1, atol=1e-8)
+
+
+def test_between_share_is_the_between_sample_part_of_the_total_variance() -> None:
+    g = np.random.default_rng(0)
+    n, p, d = 50, 9, 4
+    means = g.normal(size=(n, 1, d))                                   # (n, 1, d) one mean per sample
+    within = g.normal(size=(n, p, d)) * 2.0                            # (n, p, d)
+    within -= within.mean(axis=1, keepdims=True)                       # zero mean inside each sample
+    for tokens, expected in [(np.repeat(means, p, axis=1), 1.0), (within, 0.0), (means + within, None)]:
+        pooled = tokens.mean(axis=1)                                   # (n, d)
+        share = between_share(pooled, tokens.reshape(n * p, d))
+        if expected is None:  # law of total variance: between / (between + mean within)
+            expected = pooled.var(axis=0).sum() / (pooled.var(axis=0).sum() + within.var(axis=1).mean(axis=0).sum())
+        assert share == pytest.approx(expected, abs=1e-12)
