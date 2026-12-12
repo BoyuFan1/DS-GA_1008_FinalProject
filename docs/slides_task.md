@@ -12,7 +12,7 @@
 | 页 | 大约时长 | 内容 | 图 |
 |---|---|---|---|
 | 1 问题和 setup | 40 s | JEPA：encoder f + predictor g，loss = 预测 MSE + 正则 R；评估 = 冻结 f，pool 成 128 维，linear 和 kNN 预测 α、ζ | 不用图，或一张简单的流程图 |
-| 2 诊断 | 50 s | law of total variance：token 方差 = 窗口内 + 窗口间。VICReg (ep 8) 99.5% 在窗口内，窗口间只占 0.5%（random init 1.8%，Ours (ep 6) 9.1%） | 直接把这几个数做成一张小表 |
+| 2 诊断 | 50 s | law of total variance：token 方差 = 窗口内 + 窗口间。VICReg (ep 8) 99.5% 在窗口内，窗口间只占 0.5%（random init 1.8%，Ours (ep 6) 9.1%） | `results/figures_v2/variance_split_slides.png`<br>备用：图放不下时，把这几个数做成一张小表 |
 | 3 我们的方法 | 40 s | 保留 VICReg，在每个 batch 的 pooled 向量上再加 variance + covariance 惩罚 | 下面的公式 |
 | 4 Probe 结果 | 40 s | 各方法 α、ζ 的 linear / kNN MSE。亮点：Ours (ep 6) 在 α 上的 kNN 是 0.092，是图中唯一低于 random init（0.145）的方法（其他方法都按各自 val 最佳 epoch，在 0.160 到 0.549 之间） | `results/figures_v2/probe_mse.png` |
 | 5 训练曲线 | 40 s | 每个方法按 val 选最佳 epoch（星号）。Ours 在 epoch 6 最好，之后 kNN 变差；VICReg 一直平稳 | `results/figures_v2/epoch_curve_slides.png` |
@@ -38,7 +38,7 @@ R(P) = \frac{1}{128}\sum_{k}\max\!\big(0,\ 1-\sqrt{\mathrm{Var}(P_{:,k})+10^{-4}
 3. receipt，原样贴：
 
 ```text
-receipt pooledvc-s4-ep6-best-seed0.npz  file f430e55d8ea9  score.py dfd130feadab  F 4  d 128  linear 0.2833  kNN 0.3428
+receipt 3_People.npz  file f430e55d8ea9  score.py dfd130feadab  F 4  d 128  linear 0.2833  kNN 0.3428
 ```
 
 Fermat 自己录他那段（诊断、方法、结果数字，约 45 秒），录好发你拼进去。
