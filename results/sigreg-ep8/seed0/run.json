@@ -1,0 +1,10 @@
+{
+  "run": "sigreg-ep8",
+  "seed": 0,
+  "epochs": 8,
+  "num_frames": 4,
+  "export_commit": "65add85+dirty",
+  "results_commit": "65add85",
+  "date": "2026-12-12T14:29:19",
+  "checkpoint": "ConvEncoder_7.pth"
+}

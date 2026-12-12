@@ -1,0 +1,10 @@
+{
+  "run": "sigreg-ep2",
+  "seed": 0,
+  "epochs": 2,
+  "num_frames": 4,
+  "export_commit": "400eff5+dirty",
+  "results_commit": "400eff5",
+  "date": "2026-12-12T14:17:57",
+  "checkpoint": "ConvEncoder_1.pth"
+}
