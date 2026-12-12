@@ -1,3 +1,5 @@
+> Outdated. The current HPC task is the last section of docs/hpc_task.md on branch criterion-v0 (tag runs-v4).
+
 # HPC task: all official comparison runs on NYU HPC Cloud Bursting
 
 ## Team split (Dec 10)
