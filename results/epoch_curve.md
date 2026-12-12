@@ -1,0 +1,60 @@
+# Per-epoch val probe curve (seed 0)
+
+Written by `scripts/epoch_curve.py`. Every row: the encoder saved after that many epochs of the
+15-epoch schedule (ConvEncoder_<E-1>.pth; 15 = last.pt), exported in eval mode without input noise, probed
+by score.py on **val** (never --test). mean = (linear + kNN) / 2. RankMe pooled and between share from
+`analysis/collapse.py` on val. source: the results folder (reused or new). pooledvc-s4 epochs 2-6 come
+from its 6-epoch screening run, which the promotion resumed on the same schedule.
+
+## pooledvc-s4
+
+| epoch | linear | kNN | kNN α | kNN ζ | mean | RankMe pooled | between share | source |
+|---|---|---|---|---|---|---|---|---|
+| 2 | 0.3381 | 0.3777 | 0.1772 | 0.5783 | 0.3579 | 24.34 | 0.1386 | pooledvc-s4-ep2 |
+| 4 | 0.2429 | 0.2966 | 0.0686 | 0.5245 | 0.2697 | 32.33 | 0.1114 | pooledvc-s4-ep4 |
+| 6 | 0.2572 | 0.2717 | 0.0918 | 0.4516 | **0.2644** | 56.89 | 0.0915 | pooledvc-s4-ep6 |
+| 8 | 0.2716 | 0.3346 | 0.2056 | 0.4637 | 0.3031 | 74.26 | 0.0791 | pooledvc-s4-ep8 |
+| 10 | 0.2969 | 0.4129 | 0.3661 | 0.4598 | 0.3549 | 82.73 | 0.0714 | pooledvc-s4-ep10 |
+| 12 | 0.2973 | 0.4212 | 0.3487 | 0.4938 | 0.3593 | 87.51 | 0.0669 | pooledvc-s4-ep12 |
+| 14 | 0.2974 | 0.4204 | 0.3774 | 0.4634 | 0.3589 | 89.04 | 0.0653 | pooledvc-s4-ep14 |
+| 15 | 0.2981 | 0.4149 | 0.3433 | 0.4864 | 0.3565 | 89.18 | 0.0653 | pooledvc-s4 |
+
+## vicreg
+
+| epoch | linear | kNN | kNN α | kNN ζ | mean | RankMe pooled | between share | source |
+|---|---|---|---|---|---|---|---|---|
+| 6 | 0.2842 | 0.2681 | 0.1866 | 0.3496 | **0.2762** | 64.67 | 0.0082 | vicreg-ep6 |
+| 15 | 0.3083 | 0.2616 | 0.1747 | 0.3486 | 0.2850 | 61.88 | 0.0041 | vicreg |
+
+## sigreg
+
+| epoch | linear | kNN | kNN α | kNN ζ | mean | RankMe pooled | between share | source |
+|---|---|---|---|---|---|---|---|---|
+| 6 | 0.3053 | 0.4274 | 0.3202 | 0.5345 | 0.3664 | 2.41 | 0.0626 | sigreg-ep6 |
+| 15 | 0.2433 | 0.3841 | 0.3228 | 0.4453 | **0.3137** | 1.92 | 0.0797 | sigreg |
+
+## svreg
+
+| epoch | linear | kNN | kNN α | kNN ζ | mean | RankMe pooled | between share | source |
+|---|---|---|---|---|---|---|---|---|
+| 6 | 0.2892 | 0.5456 | 0.5005 | 0.5907 | 0.4174 | 9.49 | 0.0291 | svreg-ep6 |
+| 15 | 0.2553 | 0.5381 | 0.5492 | 0.5270 | **0.3967** | 8.20 | 0.0361 | svreg |
+
+## noreg
+
+| epoch | linear | kNN | kNN α | kNN ζ | mean | RankMe pooled | between share | source |
+|---|---|---|---|---|---|---|---|---|
+| 6 | 0.3194 | 0.3455 | 0.3881 | 0.3029 | **0.3325** | 19.82 | 0.0198 | noreg-ep6 |
+| 15 | 0.3732 | 0.3072 | 0.2678 | 0.3466 | 0.3402 | 54.57 | 0.0007 | noreg |
+
+## Best epoch by val mean per method
+
+Same rule for every method: the saved epoch with the lowest val mean (bold above).
+
+| method | best epoch | linear | kNN | mean | mean at 15 | epochs evaluated |
+|---|---|---|---|---|---|---|
+| pooledvc-s4 | 6 | 0.2572 | 0.2717 | **0.2644** | 0.3565 | 2, 4, 6, 8, 10, 12, 14, 15 |
+| vicreg | 6 | 0.2842 | 0.2681 | **0.2762** | 0.2850 | 6, 15 |
+| sigreg | 15 | 0.2433 | 0.3841 | **0.3137** | 0.3137 | 6, 15 |
+| svreg | 15 | 0.2553 | 0.5381 | **0.3967** | 0.3967 | 6, 15 |
+| noreg | 6 | 0.3194 | 0.3455 | **0.3325** | 0.3402 | 6, 15 |
