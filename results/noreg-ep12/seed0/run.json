@@ -1,0 +1,10 @@
+{
+  "run": "noreg-ep12",
+  "seed": 0,
+  "epochs": 12,
+  "num_frames": 4,
+  "export_commit": "6116e47+dirty",
+  "results_commit": "6116e47",
+  "date": "2026-12-12T15:39:34",
+  "checkpoint": "ConvEncoder_11.pth"
+}
