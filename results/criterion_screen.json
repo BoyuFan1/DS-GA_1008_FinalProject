@@ -65,6 +65,28 @@
       "status": "ok",
       "commit": "1a13695",
       "ended": "2026-12-11T20:16"
+    },
+    {
+      "name": "noreg-ep6",
+      "seed": 0,
+      "stage": "refs",
+      "epochs": 6,
+      "coeff": null,
+      "wandb": "-",
+      "linear_alpha": 0.1661,
+      "linear_zeta": 0.4727,
+      "linear": 0.3194,
+      "knn_alpha": 0.3881,
+      "knn_zeta": 0.3029,
+      "knn": 0.3455,
+      "mean": 0.33245,
+      "rankme_pooled": 19.81907946435614,
+      "rankme_tokens": 66.91927129720308,
+      "between_share": 0.019778533057134593,
+      "val_loss": 0.00011227321374462917,
+      "status": "ok",
+      "commit": "26eb4c2",
+      "ended": "2026-12-11T20:23"
     }
   ],
   "notes": []

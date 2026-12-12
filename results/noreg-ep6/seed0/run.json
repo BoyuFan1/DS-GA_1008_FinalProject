@@ -1,0 +1,10 @@
+{
+  "run": "noreg-ep6",
+  "seed": 0,
+  "epochs": 6,
+  "num_frames": 4,
+  "export_commit": "26eb4c2+dirty",
+  "results_commit": "26eb4c2",
+  "date": "2026-12-11T20:23:35",
+  "val_loss": 0.00011227321374462917
+}
