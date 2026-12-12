@@ -85,6 +85,23 @@ def save_checkpoint(state: dict[str, Any], path: Path) -> None:
     os.replace(tmp, path)
 
 
+RESUMABLE_CFG_KEYS = ("dataset", "model", "train", "seed")
+# Settings a run may change when it is resumed: stop_after_epochs, so a screening run that stopped early
+# continues on the same schedule to the end ("promotion").
+RESUME_FREE_TRAIN_KEYS = ("stop_after_epochs",)
+
+
+def resume_cfg_changes(saved: dict[str, Any], current: dict[str, Any]) -> list[str]:
+    """Top-level sections of RESUMABLE_CFG_KEYS that differ between a checkpoint's config and the current
+    one (plain dicts), ignoring RESUME_FREE_TRAIN_KEYS (absent counts as null)."""
+    def comparable(cfg: dict[str, Any], key: str) -> Any:
+        section = cfg.get(key)
+        if key == "train" and isinstance(section, dict):
+            return {k: v for k, v in section.items() if k not in RESUME_FREE_TRAIN_KEYS}
+        return section
+    return [k for k in RESUMABLE_CFG_KEYS if comparable(saved, k) != comparable(current, k)]
+
+
 def load_checkpoint(path: Path) -> dict[str, Any]:
     # weights_only=False: the checkpoint holds RNG states (numpy tuples); we only load our own files.
     return torch.load(path, map_location="cpu", weights_only=False)

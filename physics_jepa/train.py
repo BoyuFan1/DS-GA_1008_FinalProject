@@ -27,11 +27,10 @@ from .utils.model_summary import summarize_convs
 from .attentive_pooler import AttentiveClassifier
 from .run_utils import (
     LAST_CHECKPOINT, EpochSeededSampler, append_jsonl, compute_info, load_checkpoint,
-    peak_memory_gb, rng_state, save_checkpoint, seed_everything, set_rng_state,
+    peak_memory_gb, resume_cfg_changes, rng_state, save_checkpoint, seed_everything, set_rng_state,
 )
 
 AMP_DTYPES = {None: None, "bf16": torch.bfloat16}
-RESUMABLE_CFG_KEYS = ("dataset", "model", "train", "seed")
 
 class Trainer:
     def __init__(self, cfg, stage="train"):
@@ -117,7 +116,7 @@ class Trainer:
             return None
         state = load_checkpoint(path)
         current = OmegaConf.to_container(self.cfg)
-        changed = [k for k in RESUMABLE_CFG_KEYS if state["cfg"].get(k) != current.get(k)]
+        changed = resume_cfg_changes(state["cfg"], current)
         if changed:
             raise ValueError(f"{path} was written with a different config ({', '.join(changed)}); "
                              f"use another run_name or out_path")
@@ -229,6 +228,10 @@ class Trainer:
             epochs = range(start_epoch, self.train_cfg.num_epochs)
 
         for epoch in epochs:
+            # train.stop_after_epochs: stop early on the full num_epochs schedule (screening); resuming with it
+            # unset continues the same run to the end
+            if self.train_cfg.get("stop_after_epochs", None) is not None and epoch >= self.train_cfg.stop_after_epochs:
+                break
             if self.train_cfg.get("not_from_embeddings", False): # compute embeddings at each epoch
                 model_components[0].eval()
                 model_components[1].train()

@@ -75,6 +75,9 @@ def pooled_vc_terms(a: torch.Tensor, gamma: float, eps: float = 1e-4) -> dict[st
     var_term = mean_c relu(gamma - sqrt(var_c + eps)), cov_term = sum of squared off-diagonal cov entries / d.
     Conventions as model.vicreg_loss: biased variance, covariance divided by max(1, N - 1).
     std_mean: mean per-dimension std (diagnostic).
+    Finite-sample floor: even for an isotropic N(0, I) embedding every off-diagonal sample covariance has
+    variance ~1/(N - 1), so E[cov_term] ~ (d - 1) / (N - 1): 0.062 with a full queue (N = 2064, d = 128),
+    8.5 for one micro-batch alone (N = 16, the queue_size = 0 ablation). Not corrected on purpose.
     """
     with torch.autocast(device_type=a.device.type, enabled=False):
         a = a.float()
@@ -142,25 +145,32 @@ class PooledVC:
         cfg = dict(cfg or {})
         return cls(cfg) if cfg.get("enabled", False) else None
 
-    def __call__(self, ctx_embed: torch.Tensor, tgt_embed: torch.Tensor,
-                 training: bool) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
-        """ctx_embed, tgt_embed: (B, C, *spatial) encoder outputs -> (coeff * R_scaled, logged terms)."""
+    def scaled_terms(self, ctx_embed: torch.Tensor, tgt_embed: torch.Tensor,
+                     training: bool) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
+        """ctx_embed, tgt_embed: (B, C, *spatial) encoder outputs -> ({"var", "cov"}: scalar parts of R_scaled,
+        logged terms). var = var_coeff * var_term * s, cov = cov_coeff * cov_term * s (0 unless use_cov),
+        s = N / (2B) if rescale else 1. Enqueues p after computing them when training.
+        """
         p = torch.cat([pool_tokens(ctx_embed.float()), pool_tokens(tgt_embed.float())])   # (2B, C)
         a = torch.cat([p, self.queue.get(p)]) if training else p                            # (N, C)
         terms = pooled_vc_terms(a, self.cfg["gamma"])
-        r = self.cfg["var_coeff"] * terms["var_term"]
-        if self.cfg["use_cov"]:
-            r = r + self.cfg["cov_coeff"] * terms["cov_term"]
-        if self.cfg["rescale"]:
-            r = r * (a.shape[0] / p.shape[0])
-        added = self.cfg["coeff"] * r
+        s = a.shape[0] / p.shape[0] if self.cfg["rescale"] else 1.0
+        parts = {"var": self.cfg["var_coeff"] * terms["var_term"] * s,
+                 "cov": self.cfg["cov_coeff"] * terms["cov_term"] * s if self.cfg["use_cov"] else p.new_zeros(())}
         if training:
             self.queue.push(p)
         fill = self.queue.rows.shape[0] if self.queue.rows is not None else 0
         logs = {"pooled_var_term": terms["var_term"].detach(), "pooled_cov_term": terms["cov_term"].detach(),
-                "pooled_std_mean": terms["std_mean"].detach(), "pooled_reg": added.detach(),
+                "pooled_std_mean": terms["std_mean"].detach(),
                 "queue_fill": torch.tensor(float(fill), device=p.device)}
-        return added, logs
+        return parts, logs
+
+    def __call__(self, ctx_embed: torch.Tensor, tgt_embed: torch.Tensor,
+                 training: bool) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        """ctx_embed, tgt_embed: (B, C, *spatial) encoder outputs -> (coeff * R_scaled, logged terms)."""
+        parts, logs = self.scaled_terms(ctx_embed, tgt_embed, training)
+        added = self.cfg["coeff"] * (parts["var"] + parts["cov"])
+        return added, {**logs, "pooled_reg": added.detach()}
 
     def state_dict(self) -> dict:
         return {"queue": self.queue.state_dict()}
