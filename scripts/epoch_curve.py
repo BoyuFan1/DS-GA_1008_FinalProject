@@ -12,7 +12,8 @@ results/<method>/seed<seed>/. Up to --parallel epochs are evaluated at once.
 
 After each method, results/epoch_curve.md (every method in METHODS) and results/epoch_curve.png (+ .pdf;
 FIGURE_METHODS, pooledvc-s4 labelled "Ours (pooled VC)", a star at each best epoch) and its slide version
-results/figures_v2/epoch_curve_slides.png (+ .pdf, the left panel only) are rewritten from the methods
+results/figures_v2/epoch_curve_slides.png (+ .pdf, the left panel only) and epoch_curve_baselines.png (+ .pdf,
+the same with BASELINES only) are rewritten from the methods
 that have results (epochs whose encoder is not saved yet, e.g. of a paused run, are skipped); with --commit they are committed with the new results folders and pushed.
 These figures and that table are the local seed-0 runs only. With another seed or a --suffix (runs made
 elsewhere, e.g. --suffix hpc for NYU HPC), results go to results/<method>-ep<E>-<suffix>/seed<seed>/ (also for
@@ -45,6 +46,8 @@ LABELS = {"pooledvc-s4": "Ours (pooled VC)", "vicreg": "VICReg", "sigreg": "SIGR
 TABLE = REPO / "results" / "epoch_curve.md"
 FIGURE = REPO / "results" / "epoch_curve"
 SLIDES = REPO / "results" / "figures_v2" / "epoch_curve_slides"
+BASELINES = ("vicreg", "sigreg", "svreg", "noreg")   # the baselines-only slide
+BASELINE_SLIDES = REPO / "results" / "figures_v2" / "epoch_curve_baselines"
 
 
 def log(msg: str) -> None:
@@ -179,14 +182,17 @@ def publish(seed: int, suffix: str, commit: bool, method: str, new_dirs: list[Pa
 
 
 def draw(curves: dict[str, list[dict]]) -> list[Path]:
-    """results/epoch_curve.png and the slide version from the local seed-0 curves; returns the saved paths."""
+    """results/epoch_curve.png and the two slide versions from the local seed-0 curves; returns the saved paths."""
     shown = {m: rows for m, rows in curves.items() if m in FIGURE_METHODS}
     means = {m: ([r["epoch"] for r in rows], [r["mean"] for r in rows]) for m, rows in shown.items()}
     probes = {m: {p: ([r["epoch"] for r in shown[m]], [r[p] for r in shown[m]]) for p in ("linear", "knn")}
               for m in PROBE_PANEL if m in shown}
     stars = {m: (best(rows)["epoch"], best(rows)["mean"]) for m, rows in shown.items()}
     return [*plot_epoch_curves(means, probes, FIGURE, labels=LABELS, best=stars),
-            *plot_epoch_curve_slides(means, SLIDES, labels=LABELS, best=stars)]
+            *plot_epoch_curve_slides(means, SLIDES, labels=LABELS, best=stars),
+            *plot_epoch_curve_slides({m: means[m] for m in BASELINES if m in means}, BASELINE_SLIDES, labels=LABELS,
+                                     best={m: stars[m] for m in BASELINES if m in stars},
+                                     title="Baselines: val MSE, mean of linear and kNN", ncol=4)]
 
 
 def main() -> None:

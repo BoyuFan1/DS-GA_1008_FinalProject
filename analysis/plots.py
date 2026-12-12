@@ -406,15 +406,18 @@ def draw_mean_curves(ax: plt.Axes, means: dict[str, Curve], styles: dict[str, di
 
 
 def plot_epoch_curve_slides(means: dict[str, Curve], out: str | Path, labels: dict[str, str] | None = None,
-                            best: dict[str, tuple[int, float]] | None = None) -> list[Path]:
-    """Slide version of plot_epoch_curves' left panel: val mean vs epoch per run, best-epoch stars, legend below."""
+                            best: dict[str, tuple[int, float]] | None = None,
+                            title: str = "Val MSE, mean of linear and kNN probes (star: best epoch)",
+                            ncol: int = 3) -> list[Path]:
+    """Slide version of plot_epoch_curves' left panel: val mean vs epoch per run, best-epoch stars, legend below
+    in `ncol` columns."""
     labels, best = labels or {}, best or {}
     styles = run_styles(list(means))
     with plt.rc_context(SLIDE_STYLE):
         fig, ax = plt.subplots(figsize=SLIDE_SIZE)
         draw_mean_curves(ax, means, styles, labels, best, marker=4, star=16, note=10)
-        ax.set_title("Val MSE, mean of linear and kNN probes (star: best epoch)", loc="left")
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=3)
+        ax.set_title(title, loc="left")
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=ncol)
         fig.tight_layout()
     paths = save(fig, out)
     plt.close(fig)

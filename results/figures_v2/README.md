@@ -23,6 +23,7 @@ A label without "(ep k)" is the 15-epoch encoder. "Ours" is pooled VC (config `c
 |---|---|
 | `probe_mse` | linear and kNN probe MSE on α and ζ; random init as reference lines |
 | `epoch_curve_slides` | val mean over epochs per method, star at the best epoch (slide version of `results/epoch_curve.png`) |
+| `epoch_curve_baselines` | the same with the 4 baselines only (VICReg, SIGReg, SVReg, No reg.) |
 | `variance_split` | token variance split by the law of total variance: within- vs between-window variance over epochs 2-15 per method (star: best epoch, gray: random init), with a zoom on the methods that keep their scale |
 | `variance_split_slides` | slide version of `variance_split`: VICReg, Ours and random init only, one zoomed panel, 1% and 10% lines |
 | `rankme` | effective rank (RankMe) of pooled and token embeddings |
