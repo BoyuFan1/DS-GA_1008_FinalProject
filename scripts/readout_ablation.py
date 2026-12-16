@@ -19,6 +19,7 @@ from val_probes import check_against_score, fit_probes, load_train_val, standard
 
 REPO = Path(__file__).resolve().parent.parent
 TABLE = REPO / "results" / "readout_ablation.md"
+A3B_SECTION = "## A3b: replication and controls"
 RUNS = {"random_init-seed0": ("Random init", "random_init"), "vicreg-ep8-seed0": ("VICReg ep 8", "vicreg-ep8"),
         "pooledvc-s4-ep6-seed0": ("Ours (pooled VC) ep 6", "pooledvc-s4-ep6")}   # stem: (name, results folder)
 READOUTS = {"gap": ("gap", "global average"), "mean_std": ("mean+std", "per-channel mean and std over the 196 positions"),
@@ -75,7 +76,10 @@ def write_table(results: dict[tuple[str, str], dict]) -> None:
               "gap.",
               f"- The ridge penalty picked on val is the largest of score.py's grid ({best_penalty:g}) for: "
               f"{', '.join(at_edge)}. Those linear probes may improve with stronger regularization than the grid allows."]
-    TABLE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    kept = ""   # the A3b section of scripts/readout_controls.py, kept on a rerun
+    if TABLE.exists() and A3B_SECTION in (text := TABLE.read_text(encoding="utf-8")):
+        kept = "\n" + A3B_SECTION + text.split(A3B_SECTION, 1)[1]
+    TABLE.write_text("\n".join(lines) + "\n" + kept, encoding="utf-8")
 
 
 def main() -> None:

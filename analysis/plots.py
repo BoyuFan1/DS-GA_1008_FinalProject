@@ -663,13 +663,13 @@ def plot_variance_tree_methods(shares: dict[str, dict[str, float]], out: str | P
     return paths
 
 
-def draw_seed_band(ax: plt.Axes, seeds: dict[int, Curve], style: dict, label: str) -> None:
+def draw_seed_band(ax: plt.Axes, seeds: dict[int, Curve], style: dict, label: str, marker: str = "o") -> None:
     """seeds: {seed: (epochs, values)} on one epoch grid -> mean line over seeds, with >= 2 seeds a +- 1 sample std
     (ddof=1) band and one thin line per seed."""
     epochs = sorted(set.intersection(*(set(x) for x, _ in seeds.values())))
     values = np.array([[dict(zip(x, y))[e] for e in epochs] for x, y in seeds.values()])   # (n_seeds, n_epochs)
     mean = values.mean(axis=0)
-    ax.plot(epochs, mean, marker="o", markersize=2.5, label=f"{label} (n={len(values)})", **style)
+    ax.plot(epochs, mean, marker=marker, markersize=2.5, label=f"{label} (n={len(values)})", **style)
     if len(values) >= 2:
         std = values.std(axis=0, ddof=1)
         ax.fill_between(epochs, mean - std, mean + std, color=style["color"], alpha=0.15, linewidth=0)
@@ -753,6 +753,40 @@ def plot_error_vs_time(curves: dict[str, dict[str, tuple[ArrayLike, ArrayLike]]]
             ax.set_xlabel("window start index t0 in its trajectory")
         axes[0, 0].set_ylabel("val MSE, mean of alpha and zeta")
         top_legend(fig, axes[0, 0].get_legend_handles_labels()[0], ncol=len(names))
+    paths = save(fig, out)
+    plt.close(fig)
+    return paths
+
+
+READOUT_STYLES = {"gap": ("-", "o"), "mean+std": ("--", "s"), "std only": ("-.", "^")}   # (dash, marker) per readout
+
+
+def plot_readout_vs_epoch(panels: dict[str, dict[str, dict[int, Curve]]], references: dict[str, float],
+                          out: str | Path, ylabel: str) -> list[Path]:
+    """panels: {run_name: {readout: {seed: (epochs, values)}}} -> one panel per run (its color), one line per readout
+    (READOUT_STYLES dash and marker; mean over seeds with a +- std band when there are several);
+    references: {readout: value} -> gray horizontal lines in the same dashes (the random-init encoder).
+    returns the saved paths."""
+    styles = run_styles(list(panels))
+    with plt.rc_context(STYLE):
+        fig, axes = plt.subplots(1, len(panels), figsize=(TEXT_WIDTH, FIGURE_HEIGHT + LEGEND_HEIGHT + 0.2),
+                                 sharey=True, squeeze=False)
+        for ax, (name, readouts) in zip(axes[0], panels.items()):
+            for readout, seeds in readouts.items():
+                dash, marker = READOUT_STYLES[readout]
+                draw_seed_band(ax, seeds, {"color": styles[name]["color"], "linestyle": dash}, readout, marker)
+            for readout, value in references.items():
+                ax.axhline(value, color=REFERENCE_COLOR, linestyle=READOUT_STYLES[readout][0], linewidth=1.0,
+                           label=f"{display_name(REFERENCE)}, {readout}")
+            ax.set_title(re.sub(r" \(ep \d+\)$", "", display_name(method_of(name))), loc="left")  # panel spans all epochs
+            ax.set_xlabel("epoch")
+            ax.set_xticks(sorted({e for seeds in readouts.values() for x, _ in seeds.values() for e in x}))
+        axes[0, 0].set_ylabel(ylabel)
+        handles = [Line2D([], [], color=TEXT_COLOR, linestyle=d, marker=m, markersize=3, label=r)
+                   for r, (d, m) in READOUT_STYLES.items()]
+        handles += [Line2D([], [], color=REFERENCE_COLOR, linestyle=READOUT_STYLES[r][0], label=f"{display_name(REFERENCE)}, {r}")
+                    for r in references]
+        top_legend(fig, handles, ncol=3)
     paths = save(fig, out)
     plt.close(fig)
     return paths

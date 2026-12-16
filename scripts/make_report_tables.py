@@ -9,6 +9,7 @@ pooled_reg / VICReg settings of configs/pooledvc-s*.yaml for the ablation labels
   Table 1: every method at its frozen best epoch, seed 0, plus val mean +- std over the seeds that exist there.
   Table 2: Ours vs VICReg over seeds 0-2, at the frozen epochs and at each seed's own best epoch.
   Table 3: the 6-epoch screening of our criterion's variants against VICReg at 6 epochs.
+  Table 5: readouts of the same frozen encoders (results/readout_controls.json).
 """
 
 import json
@@ -152,6 +153,50 @@ def table3() -> list[str]:
     return out
 
 
+TABLE5_ROWS = (("input", "Input statistics (no encoder)", ("input",)),
+               ("random_init", "Random init (3 initializations)", tuple(f"random_init-seed{k}" for k in SEEDS)),
+               ("noreg", "No reg. ep 8", ("noreg-ep8-seed0",)),
+               ("vicreg", "VICReg ep 8", tuple(f"vicreg-ep8-seed{k}" for k in SEEDS)),
+               ("sigreg", "SIGReg ep 10", ("sigreg-ep10-seed0",)),
+               ("svreg", "SVReg ep 15", ("svreg-ep15-seed0",)),
+               ("pooledvc-s4", "Ours (pooled VC) ep 6", tuple(f"pooledvc-s4-ep6-seed{k}" for k in SEEDS)))
+TABLE5_READOUTS = ("gap", "mean+std", "std only")
+
+
+def table5() -> list[str]:
+    """Readouts of the same frozen encoders (results/readout_controls.json, scripts/readout_controls.py)."""
+    path = REPO / "results" / "readout_controls.json"
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text())
+    scores, oof = data["scores"], {(n, r): o for n, r, o in data["oof"]}
+    out = ["## Table 5: readouts of the same frozen encoders (val)", "",
+           "Val mean of the linear and kNN probes (linear / kNN in brackets). gap = per-channel spatial mean of the "
+           "feature map (the readout of Tables 1-3 and of the submission), mean+std = mean and std per channel, std only "
+           "= the std per channel. Input statistics: the same per-(field channel, frame) statistics of the encoder input, "
+           "no encoder. mean +- std over the seeds listed (Random init: three initializations). Last column: train "
+           "out-of-fold mean (5-fold GroupKFold by trajectory), seed 0, gap -> mean+std. Source: "
+           "`results/readout_ablation.md`, section A3b. The gap features are bit-identical to those behind Tables 1-2; "
+           "the gap means here are taken before rounding, so the last digit can differ by 1 from Table 1, which "
+           "averages probe.json's 4-decimal values.", "",
+           "| features | n | gap | mean+std | std only | train OOF, gap -> mean+std |", "|---|---|---|---|---|---|"]
+    oof_names = {"random_init": "Random init", "vicreg": "VICReg ep 8", "pooledvc-s4": "Ours ep 6", "input": "Input statistics"}
+    for key, label, names in TABLE5_ROWS:
+        present = [n for n in names if n in scores]
+        cells = []
+        for r in TABLE5_READOUTS:
+            m = [scores[n][r]["mean"] for n in present]
+            lin = np.mean([scores[n][r]["linear"]["mean"] for n in present])
+            knn = np.mean([scores[n][r]["knn"]["mean"] for n in present])
+            spread = f" +- {np.std(m, ddof=1):.4f}" if len(m) > 1 else ""
+            cells.append(f"{np.mean(m):.4f}{spread} ({lin:.3f} / {knn:.3f})")
+        o = oof_names.get(key)
+        oof_cell = (f"{oof[(o, 'gap')]['mean']:.4f} -> {oof[(o, 'mean+std')]['mean']:.4f}"
+                    if o and (o, "gap") in oof else "-")
+        out.append(f"| {label} | {len(present)} | " + " | ".join(cells) + f" | {oof_cell} |")
+    return out
+
+
 def check_vicreg_token_coeffs() -> None:
     """The VICReg reference row states 40 / 2: assert configs/vicreg.yaml says so."""
     t = yaml.safe_load((REPO / "configs" / "vicreg.yaml").read_text())["train"]
@@ -164,7 +209,7 @@ def main() -> None:
     text = ["# Report tables", "",
             "Written by `scripts/make_report_tables.py` from `results/` (no hand-typed numbers). MSE of score.py's "
             "linear and kNN probes on z-scored alpha and zeta; mean = (linear + kNN) / 2; lower is better.", "",
-            *table1(tests), "", *table2(tests), "", *table3(), ""]
+            *table1(tests), "", *table2(tests), "", *table3(), "", *table5(), ""]
     OUT.write_text(re.sub(r"\n{3,}", "\n\n", "\n".join(text)), encoding="utf-8")
     print(OUT.read_text(encoding="utf-8"))
 

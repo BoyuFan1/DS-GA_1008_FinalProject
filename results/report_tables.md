@@ -42,3 +42,17 @@ Each variant trained 6 epochs of the 15-epoch cosine schedule; VICReg at 6 epoch
 | s6 | 40 / 2 | 1 | cov x 25 | 45 | on (2048) | s1 with pooled_cov cov x 1 -> cov x 25 | 0.3586 | 0.4894 | **0.4240** | 52.3 | 0.0649 |
 | s7 | 40 / 2 | 1 | cov x 1 | 13.5 | on (2048) | s1 with coeff 45 -> 13.5 | 0.3282 | 0.4044 | **0.3663** | 30.1 | 0.0784 |
 | VICReg (reference) | 40 / 2 | - | - | - | - | baseline at 6 epochs | 0.2842 | 0.2681 | **0.2762** | 64.7 | 0.0082 |
+
+## Table 5: readouts of the same frozen encoders (val)
+
+Val mean of the linear and kNN probes (linear / kNN in brackets). gap = per-channel spatial mean of the feature map (the readout of Tables 1-3 and of the submission), mean+std = mean and std per channel, std only = the std per channel. Input statistics: the same per-(field channel, frame) statistics of the encoder input, no encoder. mean +- std over the seeds listed (Random init: three initializations). Last column: train out-of-fold mean (5-fold GroupKFold by trajectory), seed 0, gap -> mean+std. Source: `results/readout_ablation.md`, section A3b. The gap features are bit-identical to those behind Tables 1-2; the gap means here are taken before rounding, so the last digit can differ by 1 from Table 1, which averages probe.json's 4-decimal values.
+
+| features | n | gap | mean+std | std only | train OOF, gap -> mean+std |
+|---|---|---|---|---|---|
+| Input statistics (no encoder) | 1 | 0.5897 (0.790 / 0.389) | 0.1619 (0.157 / 0.167) | 0.1253 (0.156 / 0.095) | 0.7936 -> 0.2173 |
+| Random init (3 initializations) | 3 | 0.4732 +- 0.0092 (0.521 / 0.426) | 0.1535 +- 0.0056 (0.147 / 0.160) | 0.1411 +- 0.0039 (0.153 / 0.129) | 0.5674 -> 0.2044 |
+| No reg. ep 8 | 1 | 0.2910 (0.315 / 0.267) | 0.2341 (0.227 / 0.242) | 0.2798 (0.295 / 0.265) | - |
+| VICReg ep 8 | 3 | 0.2653 +- 0.0193 (0.288 / 0.242) | 0.2057 +- 0.0043 (0.224 / 0.188) | 0.2836 +- 0.0029 (0.338 / 0.229) | 0.3396 -> 0.2752 |
+| SIGReg ep 10 | 1 | 0.3027 (0.241 / 0.364) | 0.1676 (0.156 / 0.180) | 0.1769 (0.181 / 0.173) | - |
+| SVReg ep 15 | 1 | 0.3967 (0.255 / 0.538) | 0.2351 (0.193 / 0.277) | 0.2650 (0.269 / 0.261) | - |
+| Ours (pooled VC) ep 6 | 3 | 0.2619 +- 0.0144 (0.249 / 0.275) | 0.1580 +- 0.0025 (0.158 / 0.158) | 0.1560 +- 0.0091 (0.179 / 0.133) | 0.3409 -> 0.2217 |
