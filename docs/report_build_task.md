@@ -19,10 +19,11 @@ Figures (vector PDF, readable at single-column width, one fixed color per method
 | 1 | Within- vs between-window variance per method | `results/figures_v2/variance_split.png` and its script |
 | 2 | Val MSE per epoch, linear and kNN panels, Ours vs VICReg, mean line ± std band over seeds 0-2 | `results/seeds_summary.md` and the per-epoch files behind it |
 | 3 | Variance tree | produced by Fermat's side as `results/figures_v3/variance_tree*.pdf` (Thu); you only place it |
-| 4 | Error map: val error per (alpha, zeta) cell and per window position | produced by Fermat's side as `results/figures_v3/error_map.pdf`, `error_vs_time.pdf` (Thu); you only place it |
+| 4 | Readout comparison: val error per epoch for the `mean`, `std` and `mean + std` readouts, VICReg and Ours (seed 0), random-init levels as gray lines | `results/figures_v3/readout_vs_epoch.pdf` (pushed Dec 16, commit 4eb1d32); you only place it. In the legend and caption use the outline's readout names (`gap` in the file = `mean`, `std only` = `std`) and say "seed 0" |
+| Appendix | Error map: val error per (alpha, zeta) cell and per window position | produced by Fermat's side under `results/figures_v3/`; you only place it |
 | Appendix | singular value spectrum, per-dimension std, PCA | `results/figures_v2/` |
 
-Tables: LaTeX (booktabs) versions of Tables 1-4 in `results/report_tables.md` and `results/compute_table.md` (both pushed by Thu). Generate them with a script from those files; do not retype numbers. Best value per column in bold; "seed 0" or "3 seeds" stated in every caption.
+Tables: LaTeX (booktabs) versions of the tables in `results/report_tables.md` (baselines, main result, ablations, readouts) and `results/compute_table.md` (all pushed by Thu). Table numbers follow the outline (version 2.1): the readout table is Table 4 in the report although `results/report_tables.md` heads it "Table 5", and the compute table is Table 5. In the readout table rename the columns to `mean`, `mean + std`, `std` and keep the row "Input statistics (no encoder)" first. Generate them with a script from those files; do not retype numbers. Best value per column in bold; "seed 0" or "3 seeds" stated in every caption. Readout names are `mean`, `std`, `mean + std` (outline, Naming section); "mean ± std" is only for statistics over seeds.
 
 ## 3. Full draft - by Sat Dec 19, 11:59 PM ET
 - All section text pasted in, figures and tables placed, references compile.
@@ -38,7 +39,7 @@ Walk through the "Reproducibility checklist" in `AGENTS.md`; all six items must 
 
 ## 5. Submission - Mon Dec 21, by 6 PM ET
 - Check the Brightspace "Final Project Submission" page for the exact list of files and upload them.
-- Statement of Contributions: collect 2-3 lines from each member (Sunday) and the LLM usage paragraph from Fermat.
+- Statement of Contributions: collect 2-3 lines from each member (Sunday) and the LLM usage paragraph from Fermat. Rule for every line: it names a concrete piece of work and can be pointed to in the repo or the report (a commit, a file, a section). Ask for that pointer when you collect the lines; a line nobody can point to is left out. All three members read the final section before submission.
 - Post a screenshot of the submitted page in the group.
 
 ## Done means

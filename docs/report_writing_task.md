@@ -10,7 +10,7 @@ Goal: write the parts of the final report that describe the context and the setu
 |---|---|---|---|
 | 1 | §2 Related work | about 0.5 page (~350 words) | `docs/related_work.md`, the papers themselves |
 | 2 | §3 Setup | about 0.7 page (~500 words) | `configs/`, `ENV.md`, `score.py`, `results/smoke_test.md`, `results/baselines.md`, facts list in the outline |
-| 3 | §8 Compute and reproducibility text | 3-4 sentences around Table 4 | `results/compute_table.md` (appears on branch `criterion-v0` by Thu) |
+| 3 | §8 Compute and reproducibility text | 3-4 sentences around the compute table (Table 5 in the outline) | `results/compute_table.md` (appears on branch `criterion-v0` by Thu) |
 | 4 | Ethics / broader impact paragraph for §7 | ~100 words | - |
 | 5 | `refs.bib` | every paper cited anywhere in §1-§3 | arXiv / publisher pages |
 | 6 | Your own lines for the Statement of Contributions | 2-3 lines, by Sun Dec 20 | - |
