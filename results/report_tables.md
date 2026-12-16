@@ -1,6 +1,6 @@
 # Report tables
 
-Written by `scripts/make_report_tables.py` from `results/` (no hand-typed numbers). MSE of score.py's linear and kNN probes on z-scored alpha and zeta; mean = (linear + kNN) / 2; lower is better.
+Written by `scripts/make_report_tables.py` from `results/` (no hand-typed numbers). MSE of score.py's linear and kNN probes on z-scored alpha and zeta; mean = (linear + kNN) / 2; lower is better. Tables 1-4 are below; Table 5 (compute accounting) is `results/compute_table.md` (`scripts/compute_table.py`).
 
 ## Table 1: every method at its frozen best epoch (seed 0)
 
@@ -11,7 +11,7 @@ Val unless marked test. Best epoch = lowest val mean over the saved epochs, froz
 | Random init | 0 | 0.4824 | 0.6862 | 0.5843 | 0.1446 | 0.6042 | 0.3744 | **0.4794** | - | 36.6 | 70.9 | 0.0180 | 0.4794 (n=1) |
 | No reg. | 8 | 0.1198 | 0.5103 | 0.3150 | 0.2228 | 0.3113 | 0.2670 | **0.2910** | 0.30345 | 29.2 | 75.4 | 0.0074 | 0.2910 (n=1) |
 | VICReg | 8 | 0.1415 | 0.4254 | 0.2834 | 0.1602 | 0.3587 | 0.2594 | **0.2714** | 0.30695 | 67.6 | 126.6 | 0.0052 | 0.2652 +- 0.0193 (n=3) |
-| SIGReg | 10 | 0.1412 | 0.3417 | 0.2415 | 0.2748 | 0.4530 | 0.3639 | **0.3027** | 0.34540 | 2.1 | 4.6 | 0.0660 | 0.3027 (n=1) |
+| SIGReg | 10 | 0.1412 | 0.3417 | 0.2415 | 0.2748 | 0.4530 | 0.3639 | **0.3027** | 0.34540 | 2.1 | 4.6 | 0.0660 | 0.3812 +- 0.1110 (n=2) |
 | SVReg | 15 | 0.1345 | 0.3760 | 0.2553 | 0.5492 | 0.5270 | 0.5381 | **0.3967** | 0.40090 | 8.2 | 16.4 | 0.0361 | 0.3967 (n=1) |
 | Ours (pooled VC) | 6 | 0.1241 | 0.3903 | 0.2572 | 0.0918 | 0.4516 | 0.2717 | **0.2644** | 0.31305 | 56.9 | 100.0 | 0.0915 | 0.2619 +- 0.0144 (n=3) |
 
@@ -43,11 +43,11 @@ Each variant trained 6 epochs of the 15-epoch cosine schedule; VICReg at 6 epoch
 | s7 | 40 / 2 | 1 | cov x 1 | 13.5 | on (2048) | s1 with coeff 45 -> 13.5 | 0.3282 | 0.4044 | **0.3663** | 30.1 | 0.0784 |
 | VICReg (reference) | 40 / 2 | - | - | - | - | baseline at 6 epochs | 0.2842 | 0.2681 | **0.2762** | 64.7 | 0.0082 |
 
-## Table 5: readouts of the same frozen encoders (val)
+## Table 4: readouts of the same frozen encoders (val)
 
-Val mean of the linear and kNN probes (linear / kNN in brackets). gap = per-channel spatial mean of the feature map (the readout of Tables 1-3 and of the submission), mean+std = mean and std per channel, std only = the std per channel. Input statistics: the same per-(field channel, frame) statistics of the encoder input, no encoder. mean +- std over the seeds listed (Random init: three initializations). Last column: train out-of-fold mean (5-fold GroupKFold by trajectory), seed 0, gap -> mean+std. Source: `results/readout_ablation.md`, section A3b. The gap features are bit-identical to those behind Tables 1-2; the gap means here are taken before rounding, so the last digit can differ by 1 from Table 1, which averages probe.json's 4-decimal values.
+Average of the linear and kNN val MSE (linear / kNN in brackets). Readouts of the 128 x 14 x 14 feature map (report names; the result files use the script names in brackets): mean = per-channel spatial mean, the readout of Tables 1-3 and of the submission (`gap`); mean + std = mean and std per channel (`mean+std`); std = per-channel spatial std (`std only`). Input statistics: the same per-(field channel, frame) statistics of the encoder input, no encoder. +- = sample std over the seeds listed (Random init: three initializations). Last column: train out-of-fold average (5-fold GroupKFold by trajectory), seed 0, mean -> mean + std. Source: `results/readout_ablation.md`, section A3b. The mean-readout features are bit-identical to those behind Tables 1-2; their averages here are taken before rounding, so the last digit can differ by 1 from Table 1, which averages probe.json's 4-decimal values. Table 5 (compute accounting) is `results/compute_table.md`.
 
-| features | n | gap | mean+std | std only | train OOF, gap -> mean+std |
+| features | n | mean | mean + std | std | train OOF, mean -> mean + std |
 |---|---|---|---|---|---|
 | Input statistics (no encoder) | 1 | 0.5897 (0.790 / 0.389) | 0.1619 (0.157 / 0.167) | 0.1253 (0.156 / 0.095) | 0.7936 -> 0.2173 |
 | Random init (3 initializations) | 3 | 0.4732 +- 0.0092 (0.521 / 0.426) | 0.1535 +- 0.0056 (0.147 / 0.160) | 0.1411 +- 0.0039 (0.153 / 0.129) | 0.5674 -> 0.2044 |

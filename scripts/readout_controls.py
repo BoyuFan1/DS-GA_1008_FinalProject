@@ -1,6 +1,7 @@
 """Replication and controls of the spatial-std readout (A3b of docs/report_analysis_spec.md). Val and train only.
 
 Usage: python scripts/readout_controls.py [--stats DIR] [--embeddings DIR ...]
+       python scripts/readout_controls.py --plot-only   (redraw the figure from the saved JSON)
 
 Reads <stats>/<name>_mean_std.npz (scripts/export_stats.py: per-channel spatial mean and std, train and val) and
 scores three readouts of each with score.py's probes on val (scripts/val_probes.py): gap (the mean half, = the
@@ -186,11 +187,29 @@ def section(res: dict) -> list[str]:
     return L
 
 
+def plot_epoch_series(scores: dict) -> None:
+    """scores: {name: {readout: score}} -> results/figures_v3/readout_vs_epoch.*: the epoch series of Ours and VICReg
+    (the seeds that have every epoch: seed 0), random-init means over its three initializations as references."""
+    panels = {m: {r: {k: ([e for e in EPOCHS if name(m, e, k) in scores], [scores[name(m, e, k)][r]["mean"] for e in EPOCHS
+                                                                           if name(m, e, k) in scores])
+                      for k in SEEDS if name(m, EPOCHS[0], k) in scores} for r in READOUTS} for m in FROZEN}
+    seeds = sorted({k for readouts in panels.values() for curves in readouts.values() for k in curves})
+    refs = {r: float(np.mean([scores[f"random_init-seed{k}"][r]["mean"] for k in SEEDS])) for r in READOUTS}
+    note = "seed " + ", ".join(map(str, seeds))
+    plot_readout_vs_epoch(panels, refs, FIGURE, ylabel="val MSE, mean of linear and kNN", title_note=note,
+                          titles={m: NAMES[m] for m in FROZEN})
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--stats", type=Path, default=REPO / "embeddings" / "stats")
     ap.add_argument("--embeddings", nargs="+", type=Path, default=[REPO / "embeddings"])
+    ap.add_argument("--plot-only", action="store_true",
+                    help="redraw the figure from results/readout_controls.json (no exports, no probes)")
     args = ap.parse_args()
+    if args.plot_only:
+        plot_epoch_series(json.loads(JSON_OUT.read_text())["scores"])
+        return
 
     wanted = [("input", None, 0)] + [("random_init", None, k) for k in SEEDS]
     wanted += [(m, e, 0) for m, e in OTHERS.items()]
@@ -234,11 +253,7 @@ def main() -> None:
                             w.writerow([m, e, k, r, *(f"{x[p][t]:.6f}" for p in ("linear", "knn") for t in ("alpha", "zeta", "mean")),
                                         f"{x['mean']:.6f}"])
 
-    panels = {m: {r: {k: ([e for e in EPOCHS if name(m, e, k) in scores], [scores[name(m, e, k)][r]["mean"] for e in EPOCHS
-                                                                           if name(m, e, k) in scores])
-                      for k in SEEDS if name(m, EPOCHS[0], k) in scores} for r in READOUTS} for m in FROZEN}
-    refs = {r: float(np.mean([scores[f"random_init-seed{k}"][r]["mean"] for k in SEEDS])) for r in READOUTS}
-    plot_readout_vs_epoch(panels, refs, FIGURE, ylabel="val MSE, mean of linear and kNN")
+    plot_epoch_series(scores)
 
     text = MD.read_text(encoding="utf-8")
     keep = text.split(SECTION, 1)[0].rstrip() + "\n\n"

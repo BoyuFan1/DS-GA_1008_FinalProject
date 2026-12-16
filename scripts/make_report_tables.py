@@ -1,4 +1,4 @@
-"""The report's three tables, read from results/ (no hand-typed numbers). A4 of docs/report_analysis_spec.md.
+"""The report's Tables 1-4, read from results/ (no hand-typed numbers). A4 of docs/report_analysis_spec.md.
 
 Usage: python scripts/make_report_tables.py   -> results/report_tables.md
 
@@ -9,7 +9,8 @@ pooled_reg / VICReg settings of configs/pooledvc-s*.yaml for the ablation labels
   Table 1: every method at its frozen best epoch, seed 0, plus val mean +- std over the seeds that exist there.
   Table 2: Ours vs VICReg over seeds 0-2, at the frozen epochs and at each seed's own best epoch.
   Table 3: the 6-epoch screening of our criterion's variants against VICReg at 6 epochs.
-  Table 5: readouts of the same frozen encoders (results/readout_controls.json).
+  Table 4: readouts of the same frozen encoders (results/readout_controls.json).
+Table 5 (compute accounting) is results/compute_table.md, written by scripts/compute_table.py.
 """
 
 import json
@@ -153,38 +154,40 @@ def table3() -> list[str]:
     return out
 
 
-TABLE5_ROWS = (("input", "Input statistics (no encoder)", ("input",)),
+TABLE4_ROWS = (("input", "Input statistics (no encoder)", ("input",)),
                ("random_init", "Random init (3 initializations)", tuple(f"random_init-seed{k}" for k in SEEDS)),
                ("noreg", "No reg. ep 8", ("noreg-ep8-seed0",)),
                ("vicreg", "VICReg ep 8", tuple(f"vicreg-ep8-seed{k}" for k in SEEDS)),
                ("sigreg", "SIGReg ep 10", ("sigreg-ep10-seed0",)),
                ("svreg", "SVReg ep 15", ("svreg-ep15-seed0",)),
                ("pooledvc-s4", "Ours (pooled VC) ep 6", tuple(f"pooledvc-s4-ep6-seed{k}" for k in SEEDS)))
-TABLE5_READOUTS = ("gap", "mean+std", "std only")
+TABLE4_READOUTS = ("gap", "mean+std", "std only")
 
 
-def table5() -> list[str]:
+def table4() -> list[str]:
     """Readouts of the same frozen encoders (results/readout_controls.json, scripts/readout_controls.py)."""
     path = REPO / "results" / "readout_controls.json"
     if not path.exists():
         return []
     data = json.loads(path.read_text())
     scores, oof = data["scores"], {(n, r): o for n, r, o in data["oof"]}
-    out = ["## Table 5: readouts of the same frozen encoders (val)", "",
-           "Val mean of the linear and kNN probes (linear / kNN in brackets). gap = per-channel spatial mean of the "
-           "feature map (the readout of Tables 1-3 and of the submission), mean+std = mean and std per channel, std only "
-           "= the std per channel. Input statistics: the same per-(field channel, frame) statistics of the encoder input, "
-           "no encoder. mean +- std over the seeds listed (Random init: three initializations). Last column: train "
-           "out-of-fold mean (5-fold GroupKFold by trajectory), seed 0, gap -> mean+std. Source: "
-           "`results/readout_ablation.md`, section A3b. The gap features are bit-identical to those behind Tables 1-2; "
-           "the gap means here are taken before rounding, so the last digit can differ by 1 from Table 1, which "
-           "averages probe.json's 4-decimal values.", "",
-           "| features | n | gap | mean+std | std only | train OOF, gap -> mean+std |", "|---|---|---|---|---|---|"]
+    out = ["## Table 4: readouts of the same frozen encoders (val)", "",
+           "Average of the linear and kNN val MSE (linear / kNN in brackets). Readouts of the 128 x 14 x 14 feature map "
+           "(report names; the result files use the script names in brackets): mean = per-channel spatial mean, the "
+           "readout of Tables 1-3 and of the submission (`gap`); mean + std = mean and std per channel (`mean+std`); "
+           "std = per-channel spatial std (`std only`). Input statistics: the same per-(field channel, frame) statistics "
+           "of the encoder input, no encoder. +- = sample std over the seeds listed (Random init: three "
+           "initializations). Last column: train out-of-fold average (5-fold GroupKFold by trajectory), seed 0, "
+           "mean -> mean + std. Source: `results/readout_ablation.md`, section A3b. The mean-readout features are "
+           "bit-identical to those behind Tables 1-2; their averages here are taken before rounding, so the last digit "
+           "can differ by 1 from Table 1, which averages probe.json's 4-decimal values. Table 5 (compute accounting) is "
+           "`results/compute_table.md`.", "",
+           "| features | n | mean | mean + std | std | train OOF, mean -> mean + std |", "|---|---|---|---|---|---|"]
     oof_names = {"random_init": "Random init", "vicreg": "VICReg ep 8", "pooledvc-s4": "Ours ep 6", "input": "Input statistics"}
-    for key, label, names in TABLE5_ROWS:
+    for key, label, names in TABLE4_ROWS:
         present = [n for n in names if n in scores]
         cells = []
-        for r in TABLE5_READOUTS:
+        for r in TABLE4_READOUTS:
             m = [scores[n][r]["mean"] for n in present]
             lin = np.mean([scores[n][r]["linear"]["mean"] for n in present])
             knn = np.mean([scores[n][r]["knn"]["mean"] for n in present])
@@ -208,8 +211,9 @@ def main() -> None:
     tests = test_means()
     text = ["# Report tables", "",
             "Written by `scripts/make_report_tables.py` from `results/` (no hand-typed numbers). MSE of score.py's "
-            "linear and kNN probes on z-scored alpha and zeta; mean = (linear + kNN) / 2; lower is better.", "",
-            *table1(tests), "", *table2(tests), "", *table3(), "", *table5(), ""]
+            "linear and kNN probes on z-scored alpha and zeta; mean = (linear + kNN) / 2; lower is better. Tables 1-4 are "
+            "below; Table 5 (compute accounting) is `results/compute_table.md` (`scripts/compute_table.py`).", "",
+            *table1(tests), "", *table2(tests), "", *table3(), "", *table4(), ""]
     OUT.write_text(re.sub(r"\n{3,}", "\n\n", "\n".join(text)), encoding="utf-8")
     print(OUT.read_text(encoding="utf-8"))
 

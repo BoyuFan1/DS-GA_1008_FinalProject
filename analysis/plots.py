@@ -759,13 +759,18 @@ def plot_error_vs_time(curves: dict[str, dict[str, tuple[ArrayLike, ArrayLike]]]
 
 
 READOUT_STYLES = {"gap": ("-", "o"), "mean+std": ("--", "s"), "std only": ("-.", "^")}   # (dash, marker) per readout
+# Result files use the script names; figures use the report names (docs/report_outline.md, "Naming").
+READOUT_LABELS = {"gap": "mean", "mean+std": "mean + std", "std only": "std"}
 
 
 def plot_readout_vs_epoch(panels: dict[str, dict[str, dict[int, Curve]]], references: dict[str, float],
-                          out: str | Path, ylabel: str) -> list[Path]:
+                          out: str | Path, ylabel: str, title_note: str = "",
+                          titles: dict[str, str] | None = None) -> list[Path]:
     """panels: {run_name: {readout: {seed: (epochs, values)}}} -> one panel per run (its color), one line per readout
     (READOUT_STYLES dash and marker; mean over seeds with a +- std band when there are several);
     references: {readout: value} -> gray horizontal lines in the same dashes (the random-init encoder).
+    Readouts are labelled with READOUT_LABELS; panel titles are titles[run_name], else the method's display name;
+    title_note (e.g. "seed 0") follows each panel title.
     returns the saved paths."""
     styles = run_styles(list(panels))
     with plt.rc_context(STYLE):
@@ -774,17 +779,18 @@ def plot_readout_vs_epoch(panels: dict[str, dict[str, dict[int, Curve]]], refere
         for ax, (name, readouts) in zip(axes[0], panels.items()):
             for readout, seeds in readouts.items():
                 dash, marker = READOUT_STYLES[readout]
-                draw_seed_band(ax, seeds, {"color": styles[name]["color"], "linestyle": dash}, readout, marker)
+                draw_seed_band(ax, seeds, {"color": styles[name]["color"], "linestyle": dash}, READOUT_LABELS[readout], marker)
             for readout, value in references.items():
                 ax.axhline(value, color=REFERENCE_COLOR, linestyle=READOUT_STYLES[readout][0], linewidth=1.0,
-                           label=f"{display_name(REFERENCE)}, {readout}")
-            ax.set_title(re.sub(r" \(ep \d+\)$", "", display_name(method_of(name))), loc="left")  # panel spans all epochs
+                           label=f"{display_name(REFERENCE)}, {READOUT_LABELS[readout]}")
+            title = (titles or {}).get(name) or re.sub(r" \(ep \d+\)$", "", display_name(method_of(name)))  # all epochs
+            ax.set_title(f"{title}, {title_note}" if title_note else title, loc="left")
             ax.set_xlabel("epoch")
             ax.set_xticks(sorted({e for seeds in readouts.values() for x, _ in seeds.values() for e in x}))
         axes[0, 0].set_ylabel(ylabel)
-        handles = [Line2D([], [], color=TEXT_COLOR, linestyle=d, marker=m, markersize=3, label=r)
+        handles = [Line2D([], [], color=TEXT_COLOR, linestyle=d, marker=m, markersize=3, label=READOUT_LABELS[r])
                    for r, (d, m) in READOUT_STYLES.items()]
-        handles += [Line2D([], [], color=REFERENCE_COLOR, linestyle=READOUT_STYLES[r][0], label=f"{display_name(REFERENCE)}, {r}")
+        handles += [Line2D([], [], color=REFERENCE_COLOR, linestyle=READOUT_STYLES[r][0], label=f"{display_name(REFERENCE)}, {READOUT_LABELS[r]}")
                     for r in references]
         top_legend(fig, handles, ncol=3)
     paths = save(fig, out)
