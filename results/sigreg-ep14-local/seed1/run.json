@@ -1,0 +1,10 @@
+{
+  "run": "sigreg-ep14-local",
+  "seed": 1,
+  "epochs": 14,
+  "num_frames": 4,
+  "export_commit": "4eb1d32+dirty",
+  "results_commit": "4eb1d32+dirty",
+  "date": "2026-12-16T14:19:10",
+  "checkpoint": "ConvEncoder_13.pth"
+}
