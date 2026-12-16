@@ -1,0 +1,10 @@
+{
+  "run": "pooledvc-s4-ep12-local",
+  "seed": 1,
+  "epochs": 12,
+  "num_frames": 4,
+  "export_commit": "22858ef+dirty",
+  "results_commit": "22858ef",
+  "date": "2026-12-15T23:29:58",
+  "checkpoint": "ConvEncoder_11.pth"
+}

@@ -1,0 +1,15 @@
+{
+  "split": "val",
+  "linear": {
+    "alpha": 0.1431,
+    "zeta": 0.4234,
+    "mean": 0.2833,
+    "ridge_penalty": 10.0
+  },
+  "knn": {
+    "alpha": 0.1286,
+    "zeta": 0.2427,
+    "mean": 0.1856,
+    "k": 10
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "run": "vicreg-ep14-local",
+  "seed": 1,
+  "epochs": 14,
+  "num_frames": 4,
+  "export_commit": "22858ef+dirty",
+  "results_commit": "22858ef",
+  "date": "2026-12-16T02:54:53",
+  "checkpoint": "ConvEncoder_13.pth"
+}

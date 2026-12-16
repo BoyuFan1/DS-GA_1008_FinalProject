@@ -1,0 +1,10 @@
+{
+  "run": "vicreg-ep15-local",
+  "seed": 2,
+  "epochs": 15,
+  "num_frames": 4,
+  "export_commit": "22858ef+dirty",
+  "results_commit": "22858ef",
+  "date": "2026-12-16T09:22:21",
+  "checkpoint": "last.pt"
+}
