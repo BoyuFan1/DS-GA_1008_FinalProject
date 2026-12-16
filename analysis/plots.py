@@ -623,3 +623,80 @@ def plot_variance_split_slides(paths: dict[str, tuple[ArrayLike, ArrayLike]], ou
     paths_out = save(fig, out)
     plt.close(fig)
     return paths_out
+
+
+TREE_PARTS = ("combo", "traj", "window")   # order of the stacked segments, bottom to top
+TREE_LABELS = {"combo": "between parameter combinations", "traj": "between trajectories, same parameters",
+               "window": "between windows of one trajectory"}
+
+
+def plot_variance_tree_methods(shares: dict[str, dict[str, float]], out: str | Path, title: str) -> list[Path]:
+    """shares: {run_name: {"combo", "traj", "window": share}} (summing to 1) -> one stacked bar per run in its
+    color, the parts told apart by texture (TREE_PARTS order: solid, then the two hatches), the combination
+    share printed on each bar; returns the saved paths."""
+    names = list(shares)
+    styles = run_styles(names)
+    with plt.rc_context(STYLE):
+        fig, ax = plt.subplots(figsize=(COLUMN_WIDTH, FIGURE_HEIGHT + LEGEND_HEIGHT))
+        for x, name in enumerate(names):
+            bottom = 0.0
+            for part, hatch in zip(TREE_PARTS, HATCHES):
+                value = shares[name][part]
+                draw_bar(ax, x, 0.7, np.array([bottom + value]), styles[name]["color"], hatch, bottom)
+                bottom += value
+            combo = shares[name]["combo"]
+            ax.annotate(percent(combo), (x, combo), textcoords="offset points", xytext=(0, 1.5), ha="center",
+                        va="bottom", fontsize=6.5, color=TEXT_COLOR,
+                        bbox={"boxstyle": "square,pad=0.1", "facecolor": "white", "edgecolor": "none", "alpha": 0.85})
+        ax.set_xticks(range(len(names)), [tick_label(n) for n in names],
+                      rotation=30 if len(names) > ROTATE_TICKS_ABOVE else 0, ha="right" if len(names) > ROTATE_TICKS_ABOVE else "center")
+        ax.set_ylim(0, 1)
+        ax.set_ylabel("share of the sum of squares")
+        ax.set_title(title, loc="left")
+        ax.grid(axis="x", visible=False)
+        handles = [Patch(facecolor=to_rgba(SECONDARY_TEXT_COLOR, WASH_ALPHA) if h else SECONDARY_TEXT_COLOR,
+                         hatch=h, edgecolor=SECONDARY_TEXT_COLOR if h else "white", label=TREE_LABELS[p])
+                   for p, h in zip(TREE_PARTS, HATCHES)]
+        top_legend(fig, handles, ncol=1)
+    paths = save(fig, out)
+    plt.close(fig)
+    return paths
+
+
+def draw_seed_band(ax: plt.Axes, seeds: dict[int, Curve], style: dict, label: str) -> None:
+    """seeds: {seed: (epochs, values)} on one epoch grid -> mean line over seeds, with >= 2 seeds a +- 1 sample std
+    (ddof=1) band and one thin line per seed."""
+    epochs = sorted(set.intersection(*(set(x) for x, _ in seeds.values())))
+    values = np.array([[dict(zip(x, y))[e] for e in epochs] for x, y in seeds.values()])   # (n_seeds, n_epochs)
+    mean = values.mean(axis=0)
+    ax.plot(epochs, mean, marker="o", markersize=2.5, label=f"{label} (n={len(values)})", **style)
+    if len(values) >= 2:
+        std = values.std(axis=0, ddof=1)
+        ax.fill_between(epochs, mean - std, mean + std, color=style["color"], alpha=0.15, linewidth=0)
+        for row in values:
+            ax.plot(epochs, row, color=style["color"], linewidth=0.5, alpha=0.45)
+
+
+def plot_variance_tree_epochs(combo: dict[str, dict[int, Curve]], knn: dict[str, dict[int, Curve]], out: str | Path,
+                              labels: dict[str, str] | None = None) -> list[Path]:
+    """combo, knn: {run_name: {seed: (epochs, values)}} -> two panels over epochs, top the standardized combination
+    share of the train embeddings, bottom the val kNN MSE; per run the mean over seeds, a +- std band and thin
+    per-seed lines; returns the saved paths."""
+    labels = labels or {}
+    styles = run_styles(list(dict.fromkeys([*combo, *knn])))
+    with plt.rc_context(STYLE):
+        fig, (top, bottom) = plt.subplots(2, 1, figsize=(COLUMN_WIDTH, 2 * FIGURE_HEIGHT), sharex=True)
+        for panel, data in ((top, combo), (bottom, knn)):
+            for name, seeds in data.items():
+                draw_seed_band(panel, seeds, styles[name], labels.get(name, display_name(name)))
+        top.set_ylabel("combination share (standardized)")
+        top.set_title("Label-relevant share of the train embeddings", loc="left")
+        bottom.set_ylabel("val kNN MSE (lower is better)")
+        bottom.set_title("Val kNN probe", loc="left")
+        bottom.set_xlabel("epoch")
+        bottom.set_xticks(sorted({e for seeds in combo.values() for x, _ in seeds.values() for e in x}))
+        top.legend(loc="best")
+        fig.tight_layout()
+    paths = save(fig, out)
+    plt.close(fig)
+    return paths

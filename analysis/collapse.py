@@ -131,6 +131,64 @@ def variance_split(pooled_std: ArrayLike, token_std: ArrayLike) -> tuple[float, 
     return total - between, between
 
 
+def group_means(Z: np.ndarray, ids: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Z: (N, d), ids: (N,) group labels -> means (G, d), counts (G,), and inverse (N,): row n is in group inverse[n]."""
+    _, inverse, counts = np.unique(ids, return_inverse=True, return_counts=True)
+    sums = np.zeros((len(counts), Z.shape[1]))
+    np.add.at(sums, inverse, Z)
+    return sums / counts[:, None], counts, inverse
+
+
+def variance_tree(X: ArrayLike, traj_ids: np.ndarray, combo_ids: np.ndarray,
+                  standardize_with: ArrayLike | None = None) -> dict[str, Any]:
+    """X: (N, d) pooled embeddings, traj_ids, combo_ids: (N,) labels of each row's trajectory and parameter
+    combination (every trajectory inside one combination) -> nested decomposition of the sum of squares of X.
+
+    Around the grand mean mu, with mu_c the mean of combination c and mu_t of trajectory t (exact identity):
+        SS_total = SS_combo + SS_traj + SS_window
+        SS_combo  = sum_c N_c ||mu_c - mu||^2          between parameter combinations (label-relevant)
+        SS_traj   = sum_t N_t ||mu_t - mu_c(t)||^2     between trajectories of the same combination
+        SS_window = sum_n ||x_n - mu_t(n)||^2          between windows of one trajectory (time evolution)
+    standardize_with: (M, d) reference rows (the train embeddings); X is first z-scored per dimension with
+    their mean and population std, as StandardScaler does before the probes (a zero std is replaced by 1).
+    When X is the reference itself every dimension has SS = N, so a share is the mean of the per-dimension shares.
+
+    Returns n, d, standardized, ss_total, ss_combo, ss_traj, ss_window (floats), share_combo, share_traj,
+    share_window (each SS / SS_total), and per_dim: {ss_total, ss_combo, ss_traj, ss_window: (d,)}.
+    """
+    X = as_matrix(X)
+    traj_ids, combo_ids = np.asarray(traj_ids), np.asarray(combo_ids)
+    if traj_ids.shape != (len(X),) or combo_ids.shape != (len(X),):
+        raise ValueError(f"expected ids of shape ({len(X)},), got {traj_ids.shape} and {combo_ids.shape}")
+    if standardize_with is not None:
+        ref = as_matrix(standardize_with)
+        if ref.shape[1] != X.shape[1]:
+            raise ValueError(f"reference has {ref.shape[1]} dimensions, X has {X.shape[1]}")
+        std = per_dim_std(ref)
+        X = (X - ref.mean(axis=0)) / np.where(std > 0, std, 1.0)
+
+    mu = X.mean(axis=0)
+    traj_mu, traj_n, traj_of_row = group_means(X, traj_ids)
+    combo_mu, combo_n, combo_of_row = group_means(X, combo_ids)
+    combo_of_traj = np.zeros(len(traj_n), dtype=np.int64)
+    combo_of_traj[traj_of_row] = combo_of_row
+    if not (combo_of_traj[traj_of_row] == combo_of_row).all():
+        raise ValueError("a trajectory spans more than one combination")
+
+    per_dim = {
+        "ss_total": ((X - mu) ** 2).sum(axis=0),
+        "ss_combo": (combo_n[:, None] * (combo_mu - mu) ** 2).sum(axis=0),
+        "ss_traj": (traj_n[:, None] * (traj_mu - combo_mu[combo_of_traj]) ** 2).sum(axis=0),
+        "ss_window": ((X - traj_mu[traj_of_row]) ** 2).sum(axis=0),
+    }
+    totals = {k: float(v.sum()) for k, v in per_dim.items()}
+    out: dict[str, Any] = {"n": len(X), "d": X.shape[1], "standardized": standardize_with is not None, **totals}
+    for part in ("combo", "traj", "window"):
+        out[f"share_{part}"] = totals[f"ss_{part}"] / totals["ss_total"] if totals["ss_total"] > 0 else float("nan")
+    out["per_dim"] = per_dim
+    return out
+
+
 def collapse_report(Z: ArrayLike, dead_rel_std: float = 1e-3) -> dict[str, Any]:
     """Z: (N, d) -> every collapse metric of Z in one dict.
 
