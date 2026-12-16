@@ -700,3 +700,59 @@ def plot_variance_tree_epochs(combo: dict[str, dict[int, Curve]], knn: dict[str,
     paths = save(fig, out)
     plt.close(fig)
     return paths
+
+
+ERROR_CMAP = "magma_r"        # sequential, light = low error, dark = high; readable in grayscale
+EMPTY_CELL = "#f2f2f2"        # combinations without a window in the split
+
+
+def plot_error_grids(rows: dict[str, dict[str, np.ndarray]], row_values: tuple, col_values: tuple, out: str | Path,
+                     title: str) -> list[Path]:
+    """rows: {row title: {panel title: (len(row_values), len(col_values)) MSE, NaN = no data}} -> one heatmap per
+    panel, every panel on one shared color scale (0 to the largest value), empty cells light gray; rows of panels
+    are labelled by their row title. returns the saved paths."""
+    n_rows, n_cols = len(rows), max(len(p) for p in rows.values())
+    vmax = max(np.nanmax(g) for panels in rows.values() for g in panels.values())
+    norm = Normalize(0.0, vmax)
+    with plt.rc_context(STYLE):
+        fig, axes = plt.subplots(n_rows, n_cols, figsize=(TEXT_WIDTH, 1.25 * n_rows + 0.6), squeeze=False)
+        for r, (row_title, panels) in enumerate(rows.items()):
+            for c, (panel_title, g) in enumerate(panels.items()):
+                ax = axes[r, c]
+                ax.set_facecolor(EMPTY_CELL)
+                image = ax.imshow(np.ma.masked_invalid(g), cmap=ERROR_CMAP, norm=norm, aspect="auto")
+                ax.set_xticks(range(len(col_values)), [f"{v:g}" for v in col_values], fontsize=5.5)
+                ax.set_yticks(range(len(row_values)), [f"{v:g}" for v in row_values], fontsize=5.5)
+                ax.grid(False)
+                ax.set_title(f"{panel_title}\n{row_title}", loc="left", fontsize=6.5)
+                if r == n_rows - 1:
+                    ax.set_xlabel("zeta")
+                if c == 0:
+                    ax.set_ylabel("alpha")
+        fig.suptitle(title, x=0.01, ha="left", fontsize=8)
+        fig.tight_layout(rect=(0, 0, 0.92, 1))
+        bar = fig.colorbar(image, ax=axes, fraction=0.025, pad=0.02)
+        bar.set_label("MSE (z-scored label)")
+    paths = save(fig, out)
+    plt.close(fig)
+    return paths
+
+
+def plot_error_vs_time(curves: dict[str, dict[str, tuple[ArrayLike, ArrayLike]]], out: str | Path) -> list[Path]:
+    """curves: {probe: {run_name: (t0: (T,), MSE: (T,))}} -> one panel per probe, one line per run (its usual
+    style), x = the window's start index inside its trajectory. returns the saved paths."""
+    names = list(dict.fromkeys(n for runs in curves.values() for n in runs))
+    styles = run_styles(names)
+    with plt.rc_context(STYLE):
+        fig, axes = plt.subplots(1, len(curves), figsize=(TEXT_WIDTH, FIGURE_HEIGHT + LEGEND_HEIGHT), sharey=True,
+                                 squeeze=False)
+        for ax, (probe, runs) in zip(axes[0], curves.items()):
+            for name, (x, y) in runs.items():
+                ax.plot(x, y, label=display_name(name), linewidth=1.0, **styles[name])
+            ax.set_title(f"{probe} probe", loc="left")
+            ax.set_xlabel("window start index t0 in its trajectory")
+        axes[0, 0].set_ylabel("val MSE, mean of alpha and zeta")
+        top_legend(fig, axes[0, 0].get_legend_handles_labels()[0], ncol=len(names))
+    paths = save(fig, out)
+    plt.close(fig)
+    return paths
