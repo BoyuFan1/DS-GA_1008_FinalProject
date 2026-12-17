@@ -153,7 +153,9 @@ def render(scores: dict[str, dict]) -> str:
            "mean = global average pooling (the submission's readout), std = per-channel population std over positions,",
            "mean+std = both. Encoders: d = 128 per half; input statistics: 11 fields x 4 frames = 44 per half.", "",
            "Sanity check (passed before the other 34 scores): the mean readout of the five seed-0 encoders reproduces",
-           f"`results/test_table.md` (linear and kNN, both targets) to {TOLERANCE:g}.", "",
+           f"`results/test_table.md` (linear and kNN, both targets) to {TOLERANCE:g}. These five files are byte-identical",
+           "to the Dec 12 test files (same sha256 prefix in the receipts; the Ours one is `3_People.npz`, `f430e55d8ea9`),",
+           "so their scores are the Dec 12 scores, not new information.", "",
            "## Every score", "",
            "| feature set | seed | readout | d | linear α | linear ζ | **linear** | kNN α | kNN ζ | **kNN** | mean |",
            "|---|---|---|---|---|---|---|---|---|---|---|"]
