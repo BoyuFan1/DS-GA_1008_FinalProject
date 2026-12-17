@@ -1,0 +1,10 @@
+{
+  "run": "noreg-ep15-local",
+  "seed": 2,
+  "epochs": 15,
+  "num_frames": 4,
+  "export_commit": "248a2b9+dirty",
+  "results_commit": "248a2b9+dirty",
+  "date": "2026-12-17T06:45:45",
+  "checkpoint": "last.pt"
+}

@@ -1,0 +1,10 @@
+{
+  "run": "svreg-ep4-local",
+  "seed": 1,
+  "epochs": 4,
+  "num_frames": 4,
+  "export_commit": "248a2b9+dirty",
+  "results_commit": "248a2b9",
+  "date": "2026-12-16T17:10:11",
+  "checkpoint": "ConvEncoder_3.pth"
+}
