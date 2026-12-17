@@ -1,5 +1,6 @@
 """Per-channel spatial mean and std of several frozen encoders' feature maps, and of the encoder input, in one pass
-over train and val (A3b of docs/report_analysis_spec.md). Never reads the test split; saves no tokens.
+over train and val (A3b of docs/report_analysis_spec.md). Reads the test split only with --splits ... test (the
+pre-registered test readouts, results/readout_test_prereg.md); saves no tokens.
 
 Usage:
   python scripts/export_stats.py --data-config configs/vicreg.yaml --out-dir embeddings/stats \
@@ -11,7 +12,7 @@ Each --encoder is NAME=SOURCE: a checkpoint (its run's config.yaml next to it bu
 encoder (eval mode, fp32, deterministic, no input noise, the data config's normalization; a run whose dataset
 settings differ from the data config is refused). Writes <out-dir>/<NAME>_mean_std.npz with
 X_<s>: (N_s, 2C) = [per-channel mean over positions, per-channel population std over positions], y_<s>, ids_<s>,
-num_frames for s in train, val. The mean half of an encoder equals export_npz.py --pool avg. For input, a channel
+num_frames for s in --splits (default train, val). The mean half of an encoder equals export_npz.py --pool avg. For input, a channel
 is one (field channel, frame) pair: C = 11 x 4 = 44 over the 224 x 224 grid.
 """
 
@@ -29,7 +30,7 @@ from physics_jepa.data import seed_worker
 from physics_jepa.run_utils import git_info, seed_everything
 from export_npz import build_encoder, dataset_for, load_cfg
 
-SPLITS = ("train", "val")
+SPLITS = ("train", "val")   # default; test only on request (--splits train val test)
 
 
 def mean_std(feats: torch.Tensor) -> torch.Tensor:
@@ -81,13 +82,14 @@ def main() -> None:
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--batch-size", type=int, default=32)
     ap.add_argument("--num-workers", type=int, default=8)
+    ap.add_argument("--splits", nargs="+", default=list(SPLITS), choices=("train", "val", "test"))
     args = ap.parse_args()
 
     data_cfg = load_cfg(args.data_config)
     sources = dict(e.split("=", 1) for e in args.encoder)
     encoders = {name: build(src, data_cfg, args.data_config) for name, src in sources.items()}
     seed_everything(0, deterministic=True)
-    per_split = {s: embed(encoders, dataset_for(data_cfg, s), args.batch_size, args.num_workers) for s in SPLITS}
+    per_split = {s: embed(encoders, dataset_for(data_cfg, s), args.batch_size, args.num_workers) for s in args.splits}
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for name in encoders:
@@ -97,7 +99,7 @@ def main() -> None:
         np.savez(args.out_dir / f"{name}_mean_std.npz", **arrays)
         (args.out_dir / f"{name}.json").write_text(json.dumps({
             "source": sources[name], "data_config": str(args.data_config), "readout": "mean_std",
-            "splits": list(SPLITS), "d": int(arrays["X_train"].shape[1]), "precision": "fp32", **git_info()}, indent=2))
+            "splits": list(args.splits), "d": int(arrays["X_train"].shape[1]), "precision": "fp32", **git_info()}, indent=2))
     print(f"wrote {len(encoders)} files to {args.out_dir}: {', '.join(encoders)}")
 
 
