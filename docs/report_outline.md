@@ -1,6 +1,6 @@
 # Report outline (shared by all three writers)
 
-Version 2.1 (Dec 16, 3:30 PM ET). Version 2 was rebuilt around the Dec 16 analysis results; 2.1 fixes act 3 and §6.4 with the replication and controls (`results/readout_ablation.md`, section A3b, commit 4eb1d32). What changed since version 1: the story now has three acts (the readout finding is the third), 6.4 and 6.5 are rewritten, the page target is lower, and Fermat's deadlines moved earlier.
+Version 2.2 (Dec 17, 10 AM ET; 2.2 = Findings 1-2 of §4 and two §7 bullets corrected for the three-seed baselines, `results/seeds_summary.md` at 2f5b481). Version 2.1 (Dec 16, 3:30 PM ET). Version 2 was rebuilt around the Dec 16 analysis results; 2.1 fixes act 3 and §6.4 with the replication and controls (`results/readout_ablation.md`, section A3b, commit 4eb1d32). What changed since version 1: the story now has three acts (the readout finding is the third), 6.4 and 6.5 are rewritten, the page target is lower, and Fermat's deadlines moved earlier.
 
 Final report for the DL Fall 2026 project. Due **Mon Dec 21, 11:59 PM ET** (we submit by 6 PM). ICML 2026 template, **6-8 pages** (`project.pdf` section 8, checked Dec 15). The spec does not say whether references or an appendix count, so we follow the ICML convention (references after the main text). **Target: 6 to 6.5 pages of main text, no padding.** The budget below adds up to 6.5.
 
@@ -72,8 +72,8 @@ Facts to verify against the repo (`configs/`, `ENV.md`, `results/smoke_test.md`,
 
 ### 4. Baselines and the diagnosis (act 1)
 - Table 1: Random init, No reg., VICReg, SIGReg, SVReg at their val-best epochs: linear and kNN MSE for alpha and zeta, RankMe (pooled / per-position), between-window variance share; mean ± std over seeds 0-2 once A6 is in. Source: `results/report_tables.md`.
-- Finding 1: linear and kNN rank the methods in opposite orders. SIGReg / SVReg have good linear scores and the worst kNN scores: pooled RankMe is in single digits (dimensional collapse at the pooled level).
-- Finding 2: No reg. collapses in scale (pooled per-dimension std around 1e-4 at its best epoch 8: median 1.4e-4, `results/noreg-ep8/seed0/collapse.json`) but the probe's standardization rescues it, and RankMe cannot see it. A metric failure worth one paragraph.
+- Finding 1 (three seeds): on the linear probe SIGReg and SVReg are level with VICReg (0.289, 0.275 vs 0.288); on kNN they are about twice as bad (0.431, 0.507 vs 0.242). Pooled RankMe is about 2 and 8-9 of 128 in every seed (dimensional collapse at the pooled level). Do NOT write "SIGReg / SVReg have the best linear scores": that was seed 0 only.
+- Finding 2: No reg. collapses in scale (pooled per-dimension std around 1e-4 at its best epoch 8: median 1.4e-4, `results/noreg-ep8/seed0/collapse.json`) but the probe's standardization keeps it from failing outright (val mean 0.360 ± 0.061 over three seeds vs 0.473 for Random init), and RankMe cannot see it. It is NOT free: 0.09 worse than VICReg and unstable over seeds (0.291 / 0.406 / 0.383; seed 0 was its best). A metric failure worth one paragraph.
 - Finding 3 (the motivation): under VICReg, 99.5% of the per-position variance is within a window `[check]`. Fig 1: `results/figures_v2/variance_split.png`.
 - One sentence: on the linear probe zeta error is 2.4-4.3x alpha error for every trained method (Table 1; not true for kNN: SVReg 0.96x, No reg. 1.4x); the error map is in the appendix.
 
@@ -98,7 +98,8 @@ Act 3:
 ### 7. Discussion and limitations
 - What the three acts add up to: the diagnosis in act 1 was right about where the variance is and wrong about what it means. Regularizing the pooled vector addresses a real mismatch but not the one that limits the score: in this protocol the score is limited by a readout that averages away amplitude, and the task rewards keeping simple input statistics more than learning dynamics. This is also why our absolute error (and our own VICReg baseline's) is high.
 - Val -> test ranking reversal and selection bias (our variant was chosen among 7 variants x epochs on 24 val trajectories; val covers fewer edge-of-grid combinations than train `[check]`).
-- "Small between-window variance is bad" is not supported: standardization makes absolute scale irrelevant (No reg. has the best seed-0 test mean).
+- Between-window share alone does not decide the score (No reg. has about the same share as VICReg and scores 0.09 worse on val over three seeds). Do not lean on "No reg. has the best seed-0 test mean": seed 0 is No reg.'s best seed on val, and test has one seed per method, so we do not rank methods on test.
+- How much each choice matters (val, three seeds): collapsed vs not, about 0.10 (0.36-0.39 vs 0.26); Ours vs VICReg, 0.003; `mean` -> `std` readout, about 0.10.
 - Limitations: one dataset, 15 epochs, statistics on 8 windows, SVReg coefficient not tuned, readout analysis on val only, variance tree is correlational.
 - Future work: a regularizer on within-window statistics (the std vector) across windows, or a variance constraint that does not normalize per-window amplitude; decaying the pooled term after warm-up; direct control of the spectrum.
 - Ethics / broader impact: one short paragraph (Liangyu).
